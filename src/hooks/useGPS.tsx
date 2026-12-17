@@ -50,11 +50,11 @@ export function useGPS(onFix: (fix: GpsFix) => void) {
     }
   }, []);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (permissionGranted = false) => {
     stop();
     setStatus('requesting');
 
-    const granted = await requestLocationPermission();
+    const granted = permissionGranted || await requestLocationPermission();
     if (!granted) {
       setStatus('denied');
       return false;

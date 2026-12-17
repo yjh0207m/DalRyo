@@ -8,6 +8,16 @@ test('elapsed time catches up after suspension without counting timer callbacks'
  run.change('paused',160000);expect(run.snapshot(220000).elapsedMs).toBe(60000);
  run.change('running',220000);expect(run.snapshot(250000).elapsedMs).toBe(90000);
 });
+test('a run armed during the countdown records only fixes and time after its scheduled start', () => {
+  const run = new RunAccumulator(state(), false, 100000);
+  run.fix(fix(37, 99000));
+  expect(run.snapshot(99000)).toMatchObject({elapsedMs: 0, distanceKm: 0, route: []});
+  // Background fixes are still usable when delivered after the app wakes.
+  run.fix({...fix(37.0001, 100000), receivedAt: 130000});
+  run.fix({...fix(37.0002, 104000), receivedAt: 130000});
+  expect(run.snapshot(130000).elapsedMs).toBe(30000);
+  expect(run.snapshot(130000).distanceKm).toBeCloseTo(0.011, 3);
+});
 test('paused movement and a long GPS outage are never joined into recorded distance',()=>{
  const run=new RunAccumulator(state(),false,100000);
  run.fix(fix(37,100000));run.fix(fix(37.0001,110000));const km=run.state.distanceKm;

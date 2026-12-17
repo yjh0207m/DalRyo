@@ -23,32 +23,43 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
     const next = accumulator.current.snapshot(); commit(next);
     writeFallbackSession(next, next.context.uid).catch(() => {if (alive.current) setError('기기에 기록을 보관하지 못했어요. 저장 공간을 확인해 주세요.');});
   });
-  const begin = useCallback(async () => {
+  const begin = useCallback(async (countdownMs = 0) => {
     if (begun.current || lock.current) return;
+    const isBackgrounded = () => AppState.currentState === 'background' || AppState.currentState === 'inactive';
+    if (!restore && isBackgrounded()) return;
     lock.current = true; setBusy(true); setError('');
     try {
       const granted = await requestLocationPermission();
       if (!granted) throw new Error('정확한 위치 권한을 허용한 뒤 다시 시작해 주세요.');
-      if (!alive.current) return;
+      if (!alive.current || (!restore && isBackgrounded())) return;
       if (Platform.OS === 'android') {
         if (!restore && Number(Platform.Version) >= 33) await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS);
-        if (!alive.current) return;
-        const next = restore ? await readActiveRun(contextRef.current.uid) : await startNativeRun(contextRef.current);
+        if (!alive.current || (!restore && isBackgrounded())) return;
+        const next = restore ? await readActiveRun(contextRef.current.uid) : await startNativeRun(contextRef.current, countdownMs);
         if (!next) throw new Error('복구할 달리기를 찾지 못했어요.');
         if (!alive.current) {if (next.phase === 'running') await commandRun(next, 'pause'); return;}
         commit(next);
       } else {
+        if (!restore && isBackgrounded()) return;
         const now = Date.now();
-        const saved = restore ?? {version: 1, context: contextRef.current, phase: 'running', startedAtMs: now, updatedAtMs: now,
+        const saved = restore ?? {version: 1, context: contextRef.current, phase: 'running', startedAtMs: now + countdownMs, updatedAtMs: now,
           elapsedMs: 0, distanceKm: 0, speedKmh: 0, route: [], gpsStatus: 'tracking'} satisfies RunSessionSnapshot;
-        accumulator.current = new RunAccumulator(saved, !!restore);
-        if (accumulator.current.state.phase === 'running') await startGPS();
-        const next = accumulator.current.snapshot(); await writeFallbackSession(next, next.context.uid); commit(next);
+        accumulator.current = new RunAccumulator(saved, !!restore, saved.startedAtMs);
+        const next = accumulator.current.snapshot(now);
+        const stored = writeFallbackSession(next, next.context.uid);
+        await Promise.all([stored, next.phase === 'running' ? startGPS(true) : undefined]);
+        commit(accumulator.current.snapshot());
       }
       begun.current = true;
-    } catch (failure) {if (alive.current) setError(failure instanceof Error ? failure.message : '달리기를 시작하지 못했어요.');}
+    } catch (failure) {
+      if (accumulator.current) {
+        stopGPS();
+        accumulator.current = null;
+      }
+      if (alive.current) setError(failure instanceof Error ? failure.message : '달리기를 시작하지 못했어요.');
+    }
     finally {lock.current = false; if (alive.current) setBusy(false);}
-  }, [commit, restore, startGPS]);
+  }, [commit, restore, startGPS, stopGPS]);
 
   const change = useCallback(async (action: 'pause' | 'resume' | 'finish' | 'clear') => {
     if (lock.current || !current.current) return null;
@@ -78,11 +89,17 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
       } catch {if (alive.current) setError('기기 기록을 확인하지 못했어요.');}
     };
     const timer = setInterval(refresh, 1000);
-    const listener = AppState.addEventListener('change', state => {if (state === 'active') refresh();});
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active' || (state === 'background' && !nativeRunTracker)) refresh();
+    });
     return () => {alive.current = false; clearInterval(timer); listener.remove();};
   }, [commit]);
+  const countdownEndsAt = !restore && snapshot?.phase === 'running' ? snapshot.startedAtMs : null;
+  const phase: RunPhase = countdownEndsAt && countdownEndsAt > Date.now()
+    ? 'ready'
+    : snapshot?.phase ?? 'ready';
   return {
-    phase: (snapshot?.phase ?? 'ready') as RunPhase,
+    phase, countdownEndsAt,
     elapsedSec: Math.floor((snapshot?.elapsedMs ?? 0) / 1000), distanceKm: snapshot?.distanceKm ?? 0, speedKmh: snapshot?.speedKmh ?? 0,
     calories: estimateCalories(snapshot?.distanceKm ?? 0, context.weightKg),
     gpsStatus: (nativeRunTracker ? snapshot?.gpsStatus ?? fallbackStatus : fallbackStatus) as GpsStatus, error, busy, begin,

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useDialect } from '../../locales/DialectProvider';
 import {
   Alert,
+  AppState,
   BackHandler,
   Pressable,
   StatusBar,
@@ -60,7 +61,7 @@ type Props = {
   contextLabel?: string;
 };
 
-const COUNTDOWN_FROM = 3;
+const COUNTDOWN_MS = 3000;
 const CHARACTER_SIZE = 160;
 
 export function RunningScreen({
@@ -83,19 +84,38 @@ export function RunningScreen({
   const t = useDialect();
   const compact = useWindowDimensions().height < 740;
   const session = useRunSession({ context, restore });
-  const [countdown, setCountdown] = useState(restore ? 0 : COUNTDOWN_FROM);
+  const [countdown, setCountdown] = useState(0);
   const [worldHeight, setWorldHeight] = useState(0);
-  const { begin } = session;
+  const { begin, countdownEndsAt } = session;
 
   useEffect(() => {
-    if (countdown <= 0) {
-      begin();
-      return undefined;
-    }
+    const start = () => begin(restore ? 0 : COUNTDOWN_MS);
+    start();
+    if (restore) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') start();
+    });
+    return () => subscription.remove();
+  }, [begin, restore]);
 
-    const timer = setTimeout(() => setCountdown(value => value - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [countdown, begin]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => {
+      clearTimeout(timer);
+      const remaining = Math.max(0, (countdownEndsAt ?? 0) - Date.now());
+      setCountdown(Math.ceil(remaining / 1000));
+      if (remaining > 0) timer = setTimeout(update, remaining % 1000 || 1000);
+    };
+    update();
+    if (!countdownEndsAt) return;
+    const subscription = AppState.addEventListener('change', state => {
+      if (state === 'active') update();
+    });
+    return () => {
+      clearTimeout(timer);
+      subscription.remove();
+    };
+  }, [countdownEndsAt]);
 
   const paceSec = calculateAveragePace(session.elapsedSec, session.distanceKm);
   const currentPaceSec =
@@ -299,7 +319,7 @@ export function RunningScreen({
             {session.error}
           </AppText>
           {session.phase === 'ready' && (
-            <Pressable accessibilityRole="button" onPress={session.begin}>
+            <Pressable accessibilityRole="button" onPress={() => begin(restore ? 0 : COUNTDOWN_MS)}>
               <AppText color={colors.primaryInk}>다시 시작</AppText>
             </Pressable>
           )}

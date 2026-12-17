@@ -4,7 +4,7 @@ import type {RunContext, RunSessionSnapshot} from '../types/runSession';
 
 type NativeTracker = {
   current(uid: string): Promise<string | null>;
-  start(context: string): Promise<string>;
+  start(context: string, countdownMs: number): Promise<string>;
   command(uid: string, startedAt: number, action: string): Promise<string | null>;
 };
 export const nativeRunTracker: NativeTracker | undefined = Platform.OS === 'android' ? NativeModules.RunTracking : undefined;
@@ -25,9 +25,9 @@ export async function readActiveRun(uid: string): Promise<RunSessionSnapshot | n
   if (!nativeRunTracker && state.phase === 'running') return {...state, phase: 'paused', interrupted: true, speedKmh: 0};
   return state;
 }
-export async function startNativeRun(context: RunContext) {
+export async function startNativeRun(context: RunContext, countdownMs: number) {
   if (!nativeRunTracker) throw new Error('달리기 서비스를 찾을 수 없어요.');
-  return JSON.parse(await nativeRunTracker.start(JSON.stringify(context))) as RunSessionSnapshot;
+  return JSON.parse(await nativeRunTracker.start(JSON.stringify(context), countdownMs)) as RunSessionSnapshot;
 }
 export async function commandRun(state: RunSessionSnapshot, action: 'pause' | 'resume' | 'finish' | 'clear') {
   if (nativeRunTracker) {

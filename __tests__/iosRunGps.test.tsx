@@ -1,7 +1,9 @@
 import React from 'react';
+import { AppState, Platform } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import Geolocation from '@react-native-community/geolocation';
 import { useRunSession } from '../src/hooks/useRunSession';
+import { writeFallbackSession } from '../src/services/runJournal.service';
 import type { RunContext } from '../src/types/runSession';
 
 jest.mock('@react-native-community/geolocation', () => ({
@@ -17,19 +19,18 @@ jest.mock('../src/services/runJournal.service', () => ({
   writeFallbackSession: jest.fn(async () => {}),
 }));
 
+const context: RunContext = {
+  uid: 'runner',
+  sessionKey: 'gps-test',
+  goal: { goalType: 'free', goalValue: null },
+  before: { stageBefore: 'baby', totalKmBefore: 0, wasFrozen: false },
+  weightKg: 60,
+};
+
+beforeEach(() => jest.clearAllMocks());
+
 test('iOS uses the live GPS status after a session starts and recovers on an accurate fix', async () => {
-  const platform = jest.replaceProperty(
-    require('react-native').Platform,
-    'OS',
-    'ios',
-  );
-  const context: RunContext = {
-    uid: 'runner',
-    sessionKey: 'gps-test',
-    goal: { goalType: 'free', goalValue: null },
-    before: { stageBefore: 'baby', totalKmBefore: 0, wasFrozen: false },
-    weightKg: 60,
-  };
+  const platform = jest.replaceProperty(Platform, 'OS', 'ios');
   let session!: ReturnType<typeof useRunSession>;
   function Probe() {
     session = useRunSession({ context });
@@ -74,6 +75,65 @@ test('iOS uses the live GPS status after a session starts and recovers on an acc
     expect(session.gpsStatus).toBe('tracking');
   } finally {
     await act(() => tree?.unmount());
+    platform.restore();
+  }
+});
+
+test('iOS watches before the countdown and saves fixes measured after it while in the background', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+  const originalAppState = AppState.currentState;
+  AppState.currentState = 'active';
+  const startedAt = new Date('2026-12-17T10:00:00Z').getTime();
+  jest.useFakeTimers({ now: startedAt - 3000 });
+  let session!: ReturnType<typeof useRunSession>;
+  function Probe() {
+    session = useRunSession({ context });
+    return null;
+  }
+
+  let tree: Renderer.ReactTestRenderer | undefined;
+  try {
+    await act(() => {
+      tree = Renderer.create(<Probe />);
+    });
+    await act(() => session.begin(3000));
+    expect(session.phase).toBe('ready');
+    expect(session.countdownEndsAt).toBe(startedAt);
+    expect(Geolocation.watchPosition).toHaveBeenCalledTimes(1);
+
+    AppState.currentState = 'background';
+    const [receiveFix] = jest.mocked(Geolocation.watchPosition).mock.calls[0];
+    const position = (timestamp: number, latitude: number) => ({
+      timestamp,
+      coords: {
+        latitude, longitude: 127, accuracy: 5, altitude: null,
+        altitudeAccuracy: null, heading: null, speed: 3,
+      },
+    });
+    jest.setSystemTime(startedAt + 8000);
+    await act(() => {
+      receiveFix(position(startedAt - 500, 37));
+      receiveFix(position(startedAt + 1000, 37.0001));
+      receiveFix(position(startedAt + 5000, 37.0002));
+    });
+    expect(writeFallbackSession).toHaveBeenLastCalledWith(
+      expect.objectContaining({ elapsedMs: 8000, distanceKm: expect.closeTo(0.011, 3) }),
+      context.uid,
+    );
+
+    AppState.currentState = 'active';
+    await act(async () => {
+      const result = await session.finish();
+      expect(result).toMatchObject({ durationSec: 8, distanceKm: 0.011 });
+      expect(result?.route.map(point => point.timestamp)).toEqual([
+        startedAt + 1000, startedAt + 5000,
+      ]);
+    });
+    expect(Geolocation.clearWatch).toHaveBeenCalledWith(1);
+  } finally {
+    await act(() => tree?.unmount());
+    jest.useRealTimers();
+    AppState.currentState = originalAppState;
     platform.restore();
   }
 });

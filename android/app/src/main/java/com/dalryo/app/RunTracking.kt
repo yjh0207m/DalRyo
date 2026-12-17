@@ -44,7 +44,7 @@ object RunJournal {
     }
     return state
   }
-  private fun elapsed(): Long = (state?.optLong("elapsedMs") ?: 0) + (activeSince?.let { SystemClock.elapsedRealtime() - it } ?: 0)
+  private fun elapsed(): Long = (state?.optLong("elapsedMs") ?: 0) + (activeSince?.let { (SystemClock.elapsedRealtime() - it).coerceAtLeast(0) } ?: 0)
   fun snapshot(context: Context): JSONObject? {
     val s = load(context) ?: return null
     return JSONObject(s.toString()).put("updatedAtMs", System.currentTimeMillis()).put("elapsedMs", elapsed()).put("speedKmh", if (SystemClock.elapsedRealtime() - lastReceived > 5000) 0 else s.optDouble("speedKmh"))
@@ -57,16 +57,16 @@ object RunJournal {
     try { stream.write(copy.toString().toByteArray(Charsets.UTF_8)); disk.finishWrite(stream) }
     catch (error: Exception) { disk.failWrite(stream); throw error }
   }
-  fun begin(context: Context, metadata: JSONObject): JSONObject {
+  fun begin(context: Context, metadata: JSONObject, countdownMs: Long): JSONObject {
     val existing = load(context)
     if (existing != null) {
       if (existing.getJSONObject("context").optString("sessionKey") == metadata.optString("sessionKey")) return snapshot(context)!!
       error("먼저 남아 있는 달리기를 복구하거나 저장해 주세요.")
     }
     state = JSONObject().put("version", 1).put("context", metadata).put("phase", "running")
-      .put("startedAtMs", System.currentTimeMillis()).put("elapsedMs", 0).put("distanceKm", 0)
+      .put("startedAtMs", System.currentTimeMillis() + countdownMs).put("elapsedMs", 0).put("distanceKm", 0)
       .put("route", JSONArray()).put("speedKmh", 0).put("gpsStatus", "tracking")
-    activeSince = SystemClock.elapsedRealtime(); lastFix = null; rejected = 0
+    activeSince = SystemClock.elapsedRealtime() + countdownMs; lastFix = null; rejected = 0
     persist(context)
     return snapshot(context)!!
   }
@@ -100,6 +100,8 @@ object RunJournal {
     if (s.getString("phase") != "running" || !fix.hasAccuracy() || fix.accuracy > 25 || fix.accuracy < 0 || !fix.latitude.isFinite() || !fix.longitude.isFinite()) return
     val age = SystemClock.elapsedRealtimeNanos() - fix.elapsedRealtimeNanos
     if (age < 0 || age > 15_000_000_000L) return
+    val startedAt = activeSince ?: return
+    if (fix.elapsedRealtimeNanos / 1_000_000L < startedAt) return
     val previous = lastFix
     if (previous != null) {
       val dt = (fix.elapsedRealtimeNanos - previous.elapsedRealtimeNanos) / 1_000_000_000.0
@@ -222,9 +224,9 @@ class RunTrackingModule(private val context: ReactApplicationContext) : ReactCon
     val s = RunJournal.snapshot(context)
     if (s?.getJSONObject("context")?.optString("uid") == uid) s.toString() else null
   }
-  @ReactMethod fun start(metadata: String, promise: Promise) = run(promise) {
+  @ReactMethod fun start(metadata: String, countdownMs: Double, promise: Promise) = run(promise) {
     ensureForegroundLocation()
-    val result = RunJournal.begin(context, JSONObject(metadata))
+    val result = RunJournal.begin(context, JSONObject(metadata), countdownMs.toLong().coerceIn(0, 3000))
     try {ContextCompat.startForegroundService(context, Intent(context, RunTrackingService::class.java))}
     catch (error: Exception) {RunJournal.command(context, result.getJSONObject("context").getString("uid"), result.getDouble("startedAtMs"), "pause"); throw error}
     result.toString()

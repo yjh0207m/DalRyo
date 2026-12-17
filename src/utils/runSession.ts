@@ -45,7 +45,7 @@ export class RunAccumulator {
   fix(fix: GpsFix) {
     // 위치가 JS에 도착한 시각(receivedAt)이 늦었다고 버리지 않는다. 화면이 꺼진 동안 쌓인 위치가 한꺼번에 들어와도
     // 각자의 측정 시각(timestamp)으로 이어 계산해야 한다. 오래된 캐시 위치는 달리기 시작 시각으로 걸러낸다
-    const notBefore = (this.since ?? 0) - STALE_START_MS;
+    const notBefore = Math.max(this.state.startedAtMs, (this.since ?? 0) - STALE_START_MS);
     if (this.state.phase !== 'running' || !Number.isFinite(fix.lat) || !Number.isFinite(fix.lng) || Math.abs(fix.lat) > 90 || Math.abs(fix.lng) > 180 || !Number.isFinite(fix.accuracyM) || fix.accuracyM < 0 || fix.accuracyM > 25 || fix.timestamp < notBefore || fix.timestamp > fix.receivedAt + 5000) return;
     const last = this.last;
     if (last) {

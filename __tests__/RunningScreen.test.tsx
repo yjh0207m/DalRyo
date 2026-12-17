@@ -1,4 +1,5 @@
 import React from 'react';
+import { Text } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { RunningScreen } from '../src/screens/run/RunningScreen';
 import type { RunContext, RunSessionSnapshot } from '../src/types/runSession';
@@ -11,6 +12,7 @@ const mockSession = {
   gpsStatus: 'tracking',
   error: '',
   busy: false,
+  countdownEndsAt: null as number | null,
   begin: jest.fn(),
   pause: jest.fn(),
   resume: jest.fn(),
@@ -72,11 +74,41 @@ function value(label: string) {
   return tree.root.findByProps({ label }).props.value;
 }
 beforeEach(() => {
+  mockSession.begin.mockClear();
   Object.assign(mockSession, {
     phase: 'running',
     speedKmh: 10,
     gpsStatus: 'tracking',
+    countdownEndsAt: null,
   });
+});
+
+test('a new run arms tracking before showing the three-second countdown', async () => {
+  jest.useFakeTimers();
+  try {
+    const preparing = screen({ restore: undefined });
+    await act(() => {
+      tree = Renderer.create(preparing);
+    });
+    expect(mockSession.begin).toHaveBeenCalledTimes(1);
+    expect(mockSession.begin).toHaveBeenCalledWith(3000);
+
+    const hasCountdown = () =>
+      tree.root.findAllByType(Text).some(node => node.props.children === 3);
+    expect(hasCountdown()).toBe(false);
+    mockSession.countdownEndsAt = Date.now() + 3000;
+    await act(() => tree.update(screen({ restore: undefined })));
+    expect(hasCountdown()).toBe(true);
+
+    await act(() => {
+      jest.setSystemTime(Date.now() + 5000);
+      jest.advanceTimersByTime(1000);
+    });
+    expect(hasCountdown()).toBe(false);
+    expect(mockSession.begin).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 afterEach(async () => {
   await act(() => tree?.unmount());
