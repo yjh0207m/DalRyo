@@ -24,7 +24,7 @@ import { chatAction, conversationId } from './chat';
 const db = () => getFirestore();
 const now = () => FieldValue.serverTimestamp();
 const count = (value: unknown) => Math.max(0, Math.floor(Number(value) || 0));
-const tier = (followers: number) =>
+export const tier = (followers: number) =>
   followers >= 1_000_000
     ? 'mega'
     : followers >= 100_000
@@ -116,6 +116,29 @@ function runSummary(run: DocumentSnapshot) {
     avg_pace_sec: count(run.get('avg_pace_sec')),
     startedAtMs: started?.toMillis?.() ?? 0,
   };
+}
+// 신고할 수 있는 대상과 이유(앱의 신고 시트와 같은 목록)
+const REPORT_TARGETS = ['post', 'comment', 'user', 'chat'];
+const REPORT_REASONS = [
+  'spam',
+  'abuse',
+  'hate',
+  'sexual',
+  'danger',
+  'fraud',
+  'privacy',
+  'other',
+];
+// 게시물에 "함께 달린 사람"으로 태그할 수 있는 인원
+const MAX_RUNNER_TAGS = 10;
+// 함께 달린 사람으로 태그할 uid 목록. 자기 자신과 중복은 뺀다
+function runnerTags(value: unknown, uid: string) {
+  if (value == null) return [];
+  if (!Array.isArray(value) || value.length > MAX_RUNNER_TAGS)
+    throw new Error(
+      `함께 달린 사람은 ${MAX_RUNNER_TAGS}명까지 태그할 수 있어요.`,
+    );
+  return [...new Set(value.map(documentId))].filter(id => id !== uid);
 }
 async function readable(uid: string, post: DocumentData, tx?: Transaction) {
   if (post.deleted) return false;
@@ -726,6 +749,7 @@ export const socialAction = onCall(
           throw new Error('내용이나 사진, 달리기 기록을 추가해 주세요.');
         if (!['public', 'followers', 'private'].includes(input.visibility))
           throw new Error('공개 범위를 확인해 주세요.');
+        const withUids = runnerTags(input.withUids, uid);
         const ref = db().collection('posts').doc(id);
         await db().runTransaction(async tx => {
           const existing = await tx.get(ref);
@@ -749,6 +773,26 @@ export const socialAction = onCall(
               );
             run = snap.data();
           }
+          // 함께 달린 사람은 서로 팔로우하는 친구만 태그할 수 있다(차단하면 팔로우가 끊기므로 차단한 사이도 빠진다).
+          // 이름은 지금 이름을 사본으로 남긴다
+          const withRunners = await Promise.all(
+            withUids.map(async other => {
+              const [mineEdge, theirEdge, profile] = await Promise.all([
+                tx.get(db().collection('follows').doc(`${uid}_${other}`)),
+                tx.get(db().collection('follows').doc(`${other}_${uid}`)),
+                tx.get(db().collection('users').doc(other)),
+              ]);
+              if (!mineEdge.exists || !theirEdge.exists || !profile.exists)
+                throw new HttpsError(
+                  'permission-denied',
+                  '함께 달린 사람은 서로 팔로우하는 친구만 태그할 수 있어요.',
+                );
+              return {
+                uid: other,
+                display_name: publicUser(other, profile.data()!).display_name,
+              };
+            }),
+          );
           tx.set(ref, {
             post_id: id,
             uid,
@@ -770,8 +814,10 @@ export const socialAction = onCall(
                 ),
               ),
             ].slice(0, 10),
+            with_runners: withRunners,
             like_count: 0,
             comment_count: 0,
+            share_count: 0,
             deleted: false,
             dialect: mine.dialect ?? 'std',
             created_at: now(),
@@ -780,38 +826,110 @@ export const socialAction = onCall(
         });
         return { postId: id };
       }
-      const postId = documentId(input.postId);
-      const postRef = db().collection('posts').doc(postId);
-      if (input.action === 'reportContent') {
-        if (input.reason !== 'spam' && input.reason !== 'abuse')
-          throw new Error('신고 사유를 확인해 주세요.');
-        const commentId = input.commentId == null ? null : documentId(input.commentId);
-        const report = db().collection('content_reports')
-          .doc(JSON.stringify([uid, postId, commentId]));
-        await db().runTransaction(async tx => {
-          const post = (await tx.get(postRef)).data();
-          if (!post || !(await readable(uid, post, tx)))
-            throw new HttpsError('not-found', '게시물을 볼 수 없어요.');
-          const target = commentId
-            ? (await tx.get(postRef.collection('comments').doc(commentId))).data()
-            : post;
-          if (!target || target.deleted || typeof target.uid !== 'string')
-            throw new HttpsError('not-found', '신고할 내용을 찾을 수 없어요.');
-          if (target.uid === uid) throw new Error('내 글은 신고할 수 없어요.');
-          if ((await tx.get(report)).exists) return;
-          tx.create(report, {
+      // 신고: 게시물·댓글·러너·대화방. 운영자가 검토하도록 reports에 남긴다(앱은 읽지도 쓰지도 못한다).
+      // 같은 사람이 같은 대상을 여러 번 신고해도 한 건이다
+      if (input.action === 'report') {
+        const targetType = String(input.targetType);
+        if (!REPORT_TARGETS.includes(targetType))
+          throw new Error('신고할 대상을 확인해 주세요.');
+        const reason = String(input.reason);
+        if (!REPORT_REASONS.includes(reason))
+          throw new Error('신고 이유를 골라 주세요.');
+        const detail = text(input.detail ?? '', '신고 내용', 0, 500);
+        const targetId = documentId(input.targetId);
+        let targetUid: string | null = null;
+        let snapshot: DocumentData = {};
+        let postIdOfTarget: string | null = null;
+        if (targetType === 'post' || targetType === 'comment') {
+          postIdOfTarget =
+            targetType === 'post' ? targetId : documentId(input.postId);
+          const post = await db().collection('posts').doc(postIdOfTarget).get();
+          if (!post.exists || !(await readable(uid, post.data()!)))
+            throw new HttpsError('not-found', '신고할 글을 찾을 수 없어요.');
+          if (targetType === 'post') {
+            targetUid = post.get('uid');
+            snapshot = {
+              text: String(post.get('text') ?? '').slice(0, 1000),
+              image_url: post.get('image_url') ?? null,
+            };
+          } else {
+            const comment = await post.ref
+              .collection('comments')
+              .doc(targetId)
+              .get();
+            if (!comment.exists || comment.get('deleted'))
+              throw new HttpsError(
+                'not-found',
+                '신고할 댓글을 찾을 수 없어요.',
+              );
+            targetUid = comment.get('uid');
+            snapshot = {
+              text: String(comment.get('text') ?? '').slice(0, 1000),
+            };
+          }
+        } else if (targetType === 'user') {
+          const target = await db().collection('users').doc(targetId).get();
+          if (!target.exists)
+            throw new HttpsError('not-found', '신고할 러너를 찾을 수 없어요.');
+          targetUid = targetId;
+          snapshot = {
+            display_name: publicUser(targetId, target.data()!).display_name,
+          };
+        } else {
+          // 대화방. 신고한 사람이 그 방에 있어야 하고, 검토를 위해 최근 메시지 20개를 함께 남긴다
+          const roomRef = db()
+            .collection(
+              targetId.startsWith('group_')
+                ? 'group_conversations'
+                : 'conversations',
+            )
+            .doc(targetId);
+          const room = await roomRef.get();
+          const members: string[] = room.get('members') ?? [];
+          if (!room.exists || !members.includes(uid))
+            throw new HttpsError('not-found', '신고할 대화를 찾을 수 없어요.');
+          targetUid =
+            typeof input.uid === 'string' && members.includes(input.uid)
+              ? input.uid
+              : members.find(member => member !== uid) ?? null;
+          const recent = await roomRef
+            .collection('messages')
+            .orderBy('created_at', 'desc')
+            .limit(20)
+            .get();
+          snapshot = {
+            messages: recent.docs.map(doc => ({
+              sender_uid: doc.get('sender_uid'),
+              text: String(doc.get('text') ?? '').slice(0, 500),
+              created_at: doc.get('created_at') ?? null,
+            })),
+          };
+        }
+        if (targetUid === uid)
+          throw new Error('내가 쓴 글이나 내 계정은 신고할 수 없어요.');
+        const reportRef = db()
+          .collection('reports')
+          .doc(`${uid}_${targetType}_${targetId}`);
+        const created = await db().runTransaction(async tx => {
+          if ((await tx.get(reportRef)).exists) return false;
+          tx.set(reportRef, {
             reporter_uid: uid,
-            author_uid: target.uid,
-            post_id: postId,
-            comment_id: commentId,
-            reason: input.reason,
-            text: typeof target.text === 'string' ? target.text : '',
-            status: 'pending',
+            target_type: targetType,
+            target_id: targetId,
+            post_id: postIdOfTarget,
+            target_uid: targetUid,
+            reason,
+            detail,
+            snapshot,
+            status: 'open',
             created_at: now(),
           });
+          return true;
         });
-        return {reported: true};
+        return { reported: true, duplicate: !created };
       }
+      const postId = documentId(input.postId);
+      const postRef = db().collection('posts').doc(postId);
       if (input.action === 'hidePost') {
         await userRef
           .collection('hidden_posts')
@@ -905,6 +1023,30 @@ export const socialAction = onCall(
         if (changed && input.active && input.action === 'like')
           await push(receiver, actor, 'like', postId);
         return { active: input.active };
+      }
+      // 공유 창에서 실제로 공유했을 때. 같은 사람이 여러 번 공유해도 한 번만 센다
+      if (input.action === 'share') {
+        const shareRef = postRef.collection('shares').doc(uid);
+        await db().runTransaction(async tx => {
+          const [post, share] = await Promise.all([
+            tx.get(postRef),
+            tx.get(shareRef),
+          ]);
+          // 공유 버튼은 전체 공개 글에만 있다
+          if (
+            !post.exists ||
+            post.get('deleted') ||
+            post.get('visibility') !== 'public' ||
+            (await blockedBetween(uid, post.get('uid'), tx))
+          )
+            throw new HttpsError('permission-denied', '게시물을 볼 수 없어요.');
+          if (share.exists) return;
+          tx.set(shareRef, { uid, post_id: postId, created_at: now() });
+          tx.update(postRef, {
+            share_count: count(post.get('share_count')) + 1,
+          });
+        });
+        return { shared: true };
       }
       if (input.action === 'comment') {
         const commentId = documentId(input.commentId);

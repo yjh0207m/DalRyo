@@ -48,19 +48,19 @@ async function call(user, action, data = {}, name = 'socialAction') {
       await assert.rejects(call(b,'createPost',input), {code:'PERMISSION_DENIED'});
     });
     await test('reports are idempotent, private to moderators and limited to visible content', async () => {
-      const input = {postId:'public-post',reason:'spam'};
-      await call(b,'reportContent',input);
-      await call(b,'reportContent',{...input,reason:'abuse'});
-      const reportPath = `content_reports/${JSON.stringify([b.uid,input.postId,null])}`;
+      const input = {postId:'public-post',targetType:'post',targetId:'public-post',reason:'spam'};
+      await call(b,'report',input);
+      await call(b,'report',{...input,reason:'abuse'});
+      const reportPath = `reports/${b.uid}_post_${input.postId}`;
       assert.equal((await read(reportPath)).reason,'spam');
       await assert.rejects(getDoc(doc(env.authenticatedContext(b.uid).firestore(),reportPath)), {code:'permission-denied'});
-      await assert.rejects(call(a,'reportContent',input), {code:'INVALID_ARGUMENT'});
+      await assert.rejects(call(a,'report',input), {code:'INVALID_ARGUMENT'});
       await call(a,'createPost',{postId:'unseen-report',text:'private',visibility:'private'});
-      await assert.rejects(call(b,'reportContent',{...input,postId:'unseen-report'}), {code:'NOT_FOUND'});
+      await assert.rejects(call(b,'report',{...input,targetId:'unseen-report'}), {code:'NOT_FOUND'});
       await call(a,'comment',{postId:input.postId,commentId:'reported-comment',text:'hello'});
-      await call(b,'reportContent',{...input,commentId:'reported-comment'});
-      const commentReport = await read(`content_reports/${JSON.stringify([b.uid,input.postId,'reported-comment'])}`);
-      assert.equal(commentReport.comment_id,'reported-comment');
+      await call(b,'report',{...input,targetType:'comment',targetId:'reported-comment'});
+      const commentReport = await read(`reports/${b.uid}_comment_reported-comment`);
+      assert.equal(commentReport.target_id,'reported-comment');
       await call(a,'deleteComment',{postId:input.postId,commentId:'reported-comment'});
     });
     await test('concurrent desired-like retries change count once', async () => {
@@ -220,7 +220,9 @@ async function call(user, action, data = {}, name = 'socialAction') {
       await assert.rejects(setDoc(doc(client,'runs/invalid-park'),{...make('invalid-park'),park_id:'missing'}));
       await assert.rejects(setDoc(doc(client,'runs/wrong-course'),{...make('wrong-course'),park_id:'qa-park',course_id:'foreign'}));
       await assert.rejects(setDoc(doc(client,'runs/orphan-course'),{...make('orphan-course'),course_id:'three'}));
-      await setDoc(doc(client,'runs/qa-park-run'),{...make('qa-park-run'),park_id:'qa-park',course_id:'three'});
+      await assert.rejects(setDoc(doc(client,'runs/invalid-cadence'),{...make('invalid-cadence'),avg_cadence_spm:301}));
+      await setDoc(doc(client,'runs/qa-park-run'),{...make('qa-park-run'),park_id:'qa-park',course_id:'three',avg_cadence_spm:168,km_splits_sec:[600]});
+      assert.deepEqual((await getDoc(doc(client,'runs/qa-park-run'))).get('km_splits_sec'),[600]);
       await assert.rejects(setDoc(doc(client,'parks/qa-park/weeks/forged/runners/forged'),{distance_km:999}));
     });
     await test('weekly park distance is credited once and suspicious runs are excluded',async()=>{

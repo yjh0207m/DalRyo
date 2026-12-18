@@ -4,7 +4,12 @@ import {socialError, socialRequest} from '../../services/social.service';
 export function reportContent(postId: string, commentId?: string) {
   const send = async (reason: 'spam' | 'abuse') => {
     try {
-      await socialRequest('reportContent', {postId, commentId: commentId ?? null, reason});
+      await socialRequest('report', {
+        targetType: commentId ? 'comment' : 'post',
+        targetId: commentId ?? postId,
+        postId,
+        reason,
+      });
       Alert.alert('신고를 접수했어요', '운영팀이 내용을 확인할게요.');
     } catch (error) {
       Alert.alert('신고를 보내지 못했어요', socialError(error));
