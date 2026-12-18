@@ -10,6 +10,7 @@ import type {RunDocument} from '../types/run.types';
 export type PendingRun = {id: string; context: RunContext; result: Omit<RunResult, 'startedAt'> & {startedAt: number}};
 const key = (uid: string) => `@dalryo/pending-runs/v1/${uid}`;
 const locks = new Map<string, Promise<unknown>>();
+const uploads = new Map<string, Promise<RunDocument>>();
 async function serial<T>(uid: string, action: () => Promise<T>): Promise<T> {
   const next = (locks.get(uid) ?? Promise.resolve()).catch(() => {}).then(action);
   locks.set(uid, next);
@@ -40,26 +41,26 @@ export async function queueRun(context: RunContext, result: RunResult) {
     return id;
   });
 }
-export async function uploadPendingRun(uid: string, id: string) {
-  return serial(uid, async () => {
-    if (auth().currentUser?.uid !== uid) throw new Error('기록을 시작한 계정으로 로그인해 주세요.');
+export async function uploadPendingRun(uid: string, id: string): Promise<RunDocument> {
+  if (auth().currentUser?.uid !== uid) throw new Error('기록을 시작한 계정으로 로그인해 주세요.');
+  if (!id.startsWith(`${uid}_`) || !/^\d+$/.test(id.slice(uid.length + 1))) throw new Error('기록 계정을 확인해 주세요.');
+  const existing = uploads.get(id);
+  if (existing) return existing;
+  const upload = (async () => {
     const pending = (await pendingRuns(uid)).find(run => run.id === id);
     if (!pending) {
       // The automatic worker may have acknowledged this exact run first.
-      if (!id.startsWith(`${uid}_`) || !/^\d+$/.test(id.slice(uid.length + 1))) throw new Error('기록 계정을 확인해 주세요.');
-      const saved = await firestore().collection('runs').doc(id).get({source: 'server'});
+      const saved = await boundedUpload(firestore().collection('runs').doc(id).get({source: 'server'}));
       if (saved.exists() && saved.get('uid') === uid) return saved.data() as RunDocument;
       throw new Error('저장 대기 기록이 없어요.');
     }
     const {context, result} = pending;
-    const operation = saveRunRecord({...context.goal, ...result, startedAt: new Date(result.startedAt), expectedUid: uid});
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    let run;
-    try {
-      run = await Promise.race([operation, new Promise<never>((_, reject) => {timeout = setTimeout(() => reject(new Error('기기에 보관했어요. 연결되면 다시 저장해요.')), 8000);})]);
-    } finally {if (timeout) clearTimeout(timeout);}
+    const run = await boundedUpload(saveRunRecord({
+      ...context.goal, ...result, startedAt: new Date(result.startedAt), expectedUid: uid,
+    }));
     if (context.roomId) {
-      try {await roomRequest('finish', {roomId: context.roomId, km: result.distanceKm, pace: calculateAveragePace(result.durationSec, result.distanceKm)});}
+      if (auth().currentUser?.uid !== uid) throw new Error('기록을 시작한 계정으로 로그인해 주세요.');
+      try {await boundedUpload(roomRequest('finish', {roomId: context.roomId, km: result.distanceKm, pace: calculateAveragePace(result.durationSec, result.distanceKm)}));}
       catch (error) {
         // A room may already be closed/left. Never resurrect it to publish progress.
         const code = String((error as {code?: string}).code);
@@ -67,8 +68,23 @@ export async function uploadPendingRun(uid: string, id: string) {
       }
     }
     // Re-read: never erase another run queued while a network request was pending.
-    const remaining = (await pendingRuns(uid)).filter(entry => entry.id !== id);
-    await AsyncStorage.setItem(key(uid), JSON.stringify(remaining));
+    await serial(uid, async () => {
+      const remaining = (await pendingRuns(uid)).filter(entry => entry.id !== id);
+      await AsyncStorage.setItem(key(uid), JSON.stringify(remaining));
+    });
     return run;
-  });
+  })();
+  uploads.set(id, upload);
+  try {return await upload;} finally {uploads.delete(id);}
+}
+
+async function boundedUpload<T>(upload: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([upload, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('기기에 보관했어요. 연결되면 다시 저장해요.')), 8000);
+    })]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }

@@ -6,6 +6,7 @@ import {
   Infinity as InfinityIcon,
   Route,
   Timer,
+  Users,
   type LucideIcon,
 } from 'lucide-react-native';
 import { AppText, Button } from '../../components/ui';
@@ -18,6 +19,7 @@ type Props = {
   // 자유 달리기는 바로 시작, 나머지는 목표 값 설정 화면으로
   onSelect: (goalType: RunGoalType) => void;
   onParkPress?: () => void;
+  onTogetherPress?: () => void;
 };
 
 const OPTIONS: Array<{
@@ -58,6 +60,7 @@ export function RunStartSheet({
   onClose,
   onSelect,
   onParkPress,
+  onTogetherPress,
 }: Props) {
   const insets = useSafeAreaInsets();
   const translateY = useRef(new Animated.Value(400)).current;
@@ -154,6 +157,10 @@ export function RunStartSheet({
             onPress={onParkPress}
             style={styles.parkButton}
           />
+        )}
+        {onTogetherPress && (
+          <Button label="같이 달리기 · 진행 중인 방 보기" icon={Users}
+            variant="ghost" size="md" onPress={onTogetherPress} />
         )}
       </Animated.View>
     </Modal>

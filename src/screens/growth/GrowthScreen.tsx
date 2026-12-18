@@ -4,7 +4,6 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from 'react-native-safe-area-context';
-import { Sparkles } from 'lucide-react-native';
 import {
   AppText,
   Badge,
@@ -36,7 +35,6 @@ type Props = {
 const DAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
 const CHART_HEIGHT = 120;
 
-// 성장 리포트 (Figma: "성장 리포트 - AI 코치, 성장 그래프"). AI 코치는 2단계 기능이라 미리보기 카드만 둔다
 export function GrowthScreen({
   user,
   character,
@@ -49,7 +47,7 @@ export function GrowthScreen({
   const loadRuns = useCallback(() => {
     const now = new Date();
     return fetchRunsBetween(
-      new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6),
+      new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13),
       now,
     );
   }, []);
@@ -57,6 +55,12 @@ export function GrowthScreen({
   const days = useMemo(() => buildLast7Days(runs), [runs]);
   const maxKm = Math.max(0.1, ...days.map(day => day.km));
   const weekKm = days.reduce((sum, day) => sum + day.km, 0);
+  const previousWeekKm = useMemo(() => {
+    const cutoff = new Date();
+    cutoff.setHours(0, 0, 0, 0);
+    cutoff.setDate(cutoff.getDate() - 6);
+    return runs.reduce((sum, run) => getRunStartedAtDate(run) < cutoff ? sum + run.distance_km : sum, 0);
+  }, [runs]);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -160,17 +164,15 @@ export function GrowthScreen({
           </Card>
         )}
 
-        <Card tone="flat" padded={false} style={[styles.section, styles.coach]}>
-          <View style={styles.coachIcon}>
-            <Sparkles color={colors.primaryInk} size={22} />
-          </View>
-          <View style={styles.coachText}>
-            <AppText variant="subheading">AI 코치 · 준비 중</AppText>
-            <AppText variant="caption" color={colors.textMuted}>
-              달리기 기록을 분석해서 페이스와 훈련 계획을 추천해 드릴게요
-            </AppText>
-          </View>
-        </Card>
+        {status === 'success' && (
+          <Card tone="flat" padded={false} style={styles.section}>
+            <AppText variant="subheading">주간 거리 비교</AppText>
+            <View style={styles.summaryRow}>
+              <Summary label="최근 7일" value={weekKm.toFixed(1)} unit="km" />
+              <Summary label="직전 7일" value={previousWeekKm.toFixed(1)} unit="km" />
+            </View>
+          </Card>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -315,12 +317,4 @@ const styles = StyleSheet.create({
   statLabel: { width: 52 },
   statBar: { flex: 1 },
   statValue: { width: 36, textAlign: 'right' },
-  coach: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
-  coachIcon: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  coachText: { flex: 1, gap: 2 },
 });

@@ -30,8 +30,14 @@ Geolocation.setRNConfiguration({
 
 export async function requestLocationPermission() {
   if (Platform.OS === 'android') {
-    const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION);
-    return result === PermissionsAndroid.RESULTS.GRANTED;
+    const fine = PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION;
+    if (Number(Platform.Version) < 31) {
+      return (await PermissionsAndroid.request(fine)) === PermissionsAndroid.RESULTS.GRANTED;
+    }
+    const result = await PermissionsAndroid.requestMultiple([
+      fine, PermissionsAndroid.PERMISSIONS.ACCESS_COARSE_LOCATION,
+    ]);
+    return result[fine] === PermissionsAndroid.RESULTS.GRANTED;
   }
 
   return requestIosLocationPermission();
@@ -79,7 +85,6 @@ export function useGPS(onFix: (fix: GpsFix) => void) {
       error => setStatus(error.code === error.PERMISSION_DENIED ? 'denied' : 'error'),
       {enableHighAccuracy: true, distanceFilter: 3, interval: 1000, fastestInterval: 1000},
     );
-    setStatus('tracking');
     return true;
   }, [stop]);
 

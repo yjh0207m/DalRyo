@@ -5,9 +5,18 @@ import type {GpsFix} from '../hooks/useGPS';
 export function sessionResult(snapshot: RunSessionSnapshot): RunResult {
   const durationSec = Math.max(1, Math.round(snapshot.elapsedMs / 1000));
   const distanceKm = Math.round(snapshot.distanceKm * 1000) / 1000;
+  const avgCadenceSpm = snapshot.cadenceSamples && snapshot.cadenceTotal
+    ? Math.round(snapshot.cadenceTotal / snapshot.cadenceSamples)
+    : undefined;
+  const kmSplitsSec = snapshot.kmSplitsMs?.map((end, index, splits) => {
+    const start = index === 0 ? 0 : splits[index - 1];
+    return end !== null && start !== null && end > start ? Math.max(1, Math.round((end - start) / 1000)) : null;
+  });
   return {startedAt: new Date(snapshot.startedAtMs), durationSec, distanceKm,
     avgSpeedKmh: Math.round(distanceKm / (durationSec / 3600) * 10) / 10,
-    calories: estimateCalories(distanceKm, snapshot.context.weightKg), route: snapshot.route};
+    calories: estimateCalories(distanceKm, snapshot.context.weightKg), route: snapshot.route,
+    ...(avgCadenceSpm ? {avgCadenceSpm} : {}),
+    ...(kmSplitsSec?.some(split => split !== null) ? {kmSplitsSec} : {})};
 }
 
 // 위치 사이 간격이 이보다 길면 '공백'으로 보고, 직선거리가 달리기로 볼 만한 속도일 때만 더한다.
@@ -42,6 +51,10 @@ export class RunAccumulator {
     this.last = null; this.rejects = 0;
     return this.snapshot(now);
   }
+  recordCadence(total: number, samples: number) {
+    this.state.cadenceTotal = (this.state.cadenceTotal ?? 0) + total;
+    this.state.cadenceSamples = (this.state.cadenceSamples ?? 0) + samples;
+  }
   fix(fix: GpsFix) {
     // 위치가 JS에 도착한 시각(receivedAt)이 늦었다고 버리지 않는다. 화면이 꺼진 동안 쌓인 위치가 한꺼번에 들어와도
     // 각자의 측정 시각(timestamp)으로 이어 계산해야 한다. 오래된 캐시 위치는 달리기 시작 시각으로 걸러낸다
@@ -57,7 +70,20 @@ export class RunAccumulator {
       if (dt > MAX_GAP_MS || (gap && speed > MAX_GAP_SPEED_KMH)) this.state.speedKmh = 0;
       else {
         if (!gap && speed > MAX_STEP_SPEED_KMH) {if (++this.rejects >= 3) {this.last = fix; this.rejects = 0;} return;}
-        this.rejects = 0; this.state.distanceKm += step;
+        this.rejects = 0;
+        const previousKm = this.state.distanceKm;
+        this.state.distanceKm += step;
+        const firstBoundary = Math.floor(previousKm) + 1;
+        const lastBoundary = Math.min(100, Math.floor(this.state.distanceKm));
+        if (this.since !== null && firstBoundary <= lastBoundary) {
+          const splits = this.state.kmSplitsMs ??= [];
+          const previousActiveMs = this.snapshot(last.timestamp).elapsedMs;
+          const activeSpanMs = this.snapshot(fix.timestamp).elapsedMs - previousActiveMs;
+          while (splits.length < firstBoundary - 1) splits.push(null);
+          for (let km = firstBoundary; km <= lastBoundary; km++) {
+            splits.push(gap ? null : previousActiveMs + activeSpanMs * (km - previousKm) / step);
+          }
+        }
         this.state.speedKmh = this.state.speedKmh * 0.6 + Math.min(MAX_STEP_SPEED_KMH, fix.speedMps && fix.speedMps > 0 ? fix.speedMps * 3.6 : speed) * 0.4;
       }
     }

@@ -37,11 +37,13 @@ import {
 } from '../../services/room.service';
 import { socialError } from '../../services/social.service';
 import { queueRun, uploadPendingRun } from '../../services/runOutbox.service';
+import { describePendingRun } from '../../services/run.service';
 import type { RunContext, RunSessionSnapshot } from '../../types/runSession';
 import { TogetherTrack } from './TogetherTrack';
 import { RunnerAvatar } from './RunnerAvatar';
 import { RunningScreen } from '../run/RunningScreen';
 import { CompletedRunScreen } from '../run/CompletedRunScreen';
+import { RunDetailScreen } from '../run/RunDetailScreen';
 import type { RunStartSnapshot } from '../../utils/runCompletion';
 import type { RunDocument } from '../../types/run.types';
 import type { RunResult } from '../../hooks/useRunSession';
@@ -59,6 +61,7 @@ type Props = {
   onBack: () => void;
   // 같이 달린 기록의 카드를 피드에 올린 뒤 호출된다
   onPosted?: () => void;
+  onRunStored?: () => void;
   // 친구 프로필에서 '같이 달리기 요청'으로 들어오면 그 친구를 미리 골라 둔다
   initialFriendUid?: string;
   restore?: RunSessionSnapshot;
@@ -68,6 +71,7 @@ export function TogetherScreen({
   character,
   onBack,
   onPosted,
+  onRunStored,
   initialFriendUid,
   restore,
 }: Props) {
@@ -91,6 +95,7 @@ export function TogetherScreen({
   const [running, setRunning] = useState(!!restore);
   const [result, setResult] = useState<RunResult | null>(null);
   const [showRecord, setShowRecord] = useState(false);
+  const [observing, setObserving] = useState(false);
   const [savedRun, setSavedRun] = useState<RunDocument|null>(null);
   const [localRunId, setLocalRunId] = useState<string | null>(null);
   const sessionContext = useRef<RunContext | null>(restore?.context ?? null);
@@ -109,12 +114,16 @@ export function TogetherScreen({
   useEffect(() => {
     let active = true;
     setStatus('loading');
+    activeRoomId().then(current => {
+      if (active && current && !restore) setRoomId(id => id ?? current);
+    }).catch(e => {
+      if (active && !restore) setError(socialError(e));
+    });
     Promise.all([
       roomRequest<{ friends: RoomFriend[] }>('friends'),
       roomRequest<{ invites: RoomInvite[] }>('invites'),
-      activeRoomId(),
     ])
-      .then(([friendList, inviteList, current]) => {
+      .then(([friendList, inviteList]) => {
         if (active) {
           setFriends(friendList.friends);
           setSelected(chosen =>
@@ -123,7 +132,6 @@ export function TogetherScreen({
             ),
           );
           setInvites(inviteList.invites);
-          if (current && !restore) setRoomId(current);
           setStatus('success');
         }
       })
@@ -226,13 +234,14 @@ export function TogetherScreen({
   const reachedGoal = !!result && !!activeGoal && result.distanceKm >= activeGoal;
   const keepTrack = !!activeGoal && (reachedGoal || friendsRunning);
   useEffect(() => {
-    if (running || (result && (showRecord || !keepTrack))) return;
+    if (running || showRecord || (result && !keepTrack)) return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      back();
+      if (observing) setObserving(false);
+      else back();
       return true;
     });
     return () => sub.remove();
-  }, [back, running, result, keepTrack, showRecord]);
+  }, [back, running, result, keepTrack, showRecord, observing]);
   const save = async (value: RunResult) => {
     if (operation.current || !roomId) return;
     operation.current = true;
@@ -244,16 +253,24 @@ export function TogetherScreen({
       if (!sessionContext.current) throw new Error('시작 기록을 찾지 못했어요.');
       const id = localRunId ?? await queueRun(sessionContext.current, value);
       if (mounted.current) setLocalRunId(id);
+      onRunStored?.();
       const run = await uploadPendingRun(user.uid, id);
       if (mounted.current) setSavedRun(run);
     } catch (e) {
       if (mounted.current) setError(socialError(e));
     } finally {
+      onRunStored?.();
       operation.current = false;
       if (mounted.current) setBusy(false);
     }
   };
   if (result) {
+    if (showRecord && !savedRun && localRunId && sessionContext.current) {
+      return <RunDetailScreen
+        run={describePendingRun({id: localRunId, context: sessionContext.current,
+          result: {...result, startedAt: result.startedAt.getTime()}})}
+        character={character} pending onBack={() => setShowRecord(false)} />;
+    }
     const saveMessage = localRunId
       ? busy
         ? '이 기기에 보관했어요. 서버와 동기화 중이에요.'
@@ -317,11 +334,8 @@ export function TogetherScreen({
             {friendsRunning ? '친구의 달리기를 보고 있어요' : room ? '같이 달리기가 끝났어요' : '방 상태를 확인하고 있어요'}
           </AppText>
           {!savedRun && <AppText variant="caption" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>}
-          <Button
-            label={busy ? '기록 저장 중…' : savedRun ? '내 기록 보기' : retryLabel}
-            disabled={busy}
-            onPress={() => savedRun ? setShowRecord(true) : save(result)}
-          />
+          {(savedRun || localRunId) && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
+          {!savedRun && !busy && <Button label={retryLabel} variant="ghost" onPress={() => save(result)} />}
         </SafeAreaView>
       );
     }
@@ -334,6 +348,7 @@ export function TogetherScreen({
         {busy && <ActivityIndicator color={colors.primary} />}
         <AppText variant="subheading">같이 달린 기록 저장</AppText>
         <AppText align="center" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>
+        {!!localRunId && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
         {error && (
           <>
             <Button
@@ -376,6 +391,19 @@ export function TogetherScreen({
       />
     );
   const me = visibleMembers.find(member => member.uid === user.uid);
+  if (observing && room && me) {
+    return <SafeAreaView style={styles.spectator}>
+      <View style={styles.spectatorHeader}>
+        <IconButton icon={ChevronLeft} variant="plain" accessibilityLabel="뒤로" onPress={() => setObserving(false)} />
+        <AppText variant="subheading">{room.title}</AppText>
+      </View>
+      <TogetherTrack members={visibleMembers} uid={user.uid} ownProfile={user} character={character}
+        goalKm={room.goal_km} syncError={status === 'error'} own={me} />
+      <AppText variant="caption" align="center" color={colors.textMuted}>
+        {friendsRunning ? '친구의 달리기를 보고 있어요' : '같이 달리기가 끝났어요'}
+      </AppText>
+    </SafeAreaView>;
+  }
   const friendById = new Map(friends.map(friend => [friend.uid, friend]));
   const waiting = room?.status === 'waiting';
   const host = room?.host_uid === user.uid;
@@ -402,6 +430,8 @@ export function TogetherScreen({
         onPress={() => action('start')}
       />
     );
+  } else if (room?.status === 'running' && me?.state === 'finished') {
+    footer = <Button label="친구 달리기 보기" icon={Footprints} onPress={() => setObserving(true)} />;
   } else if (room?.status === 'running' && me && me.state !== 'finished') {
     footer = (
       <Button

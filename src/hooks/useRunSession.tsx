@@ -10,9 +10,10 @@ export type {RunResult} from '../types/runSession';
 export type RunPhase = 'ready' | 'running' | 'paused' | 'finished';
 
 type IosCadence = {
-  start(): void;
+  start(earliestSampleMs: number): void;
   stop(): void;
   current(): Promise<number | null>;
+  summary?(): Promise<{total: number; samples: number}>;
 };
 type IosRunActivity = {
   update(
@@ -36,6 +37,7 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
   const liveCadence = useRef<number | null>(null);
   const current = useRef<RunSessionSnapshot | null>(restore ?? null);
   const accumulator = useRef<RunAccumulator | null>(null);
+  const cadenceSummary = useRef({total: 0, samples: 0});
   const contextRef = useRef(context); contextRef.current = context;
   const lock = useRef(false), alive = useRef(true), begun = useRef(false);
   const commit = useCallback((next: RunSessionSnapshot) => {
@@ -55,6 +57,18 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
     const next = accumulator.current.snapshot(); commit(next);
     writeFallbackSession(next, next.context.uid).catch(() => {if (alive.current) setError('기기에 기록을 보관하지 못했어요. 저장 공간을 확인해 주세요.');});
   });
+  const collectIosCadence = useCallback(async () => {
+    const pedometer = Platform.OS === 'ios' ? NativeModules.RunCadence as IosCadence | undefined : undefined;
+    const previous = cadenceSummary.current;
+    try {
+      const summary = await pedometer?.summary?.();
+      if (!summary || cadenceSummary.current !== previous || summary.samples <= previous.samples ||
+          !Number.isFinite(summary.total) || summary.total <= previous.total) return;
+      accumulator.current?.recordCadence(summary.total - previous.total, summary.samples - previous.samples);
+      previous.total = summary.total;
+      previous.samples = summary.samples;
+    } catch { /* Cadence readings are optional. */ }
+  }, []);
   const begin = useCallback(async (countdownMs = 0) => {
     if (begun.current || lock.current) return;
     const isBackgrounded = () => AppState.currentState === 'background' || AppState.currentState === 'inactive';
@@ -109,7 +123,10 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
       if (nativeRunTracker) next = await commandRun(current.current, action);
       else {
         if (action === 'resume') {if (!await startGPS()) throw new Error('위치 권한을 확인해 주세요.');}
-        else stopGPS();
+        else {
+          stopGPS();
+          if (action === 'pause' || action === 'finish') await collectIosCadence();
+        }
         next = action === 'clear' ? null : accumulator.current!.change(action === 'finish' ? 'finished' : action === 'resume' ? 'running' : 'paused');
         await writeFallbackSession(next, contextRef.current.uid);
       }
@@ -121,7 +138,7 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
       return next;
     } catch (failure) {if (alive.current) setError(failure instanceof Error ? failure.message : '기록을 변경하지 못했어요.'); return null;}
     finally {lock.current = false; if (alive.current) setBusy(false);}
-  }, [commit, startGPS, stopGPS]);
+  }, [collectIosCadence, commit, startGPS, stopGPS]);
 
   useEffect(() => {
     alive.current = true;
@@ -147,9 +164,10 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
   const phase: RunPhase = countdownEndsAt && countdownEndsAt > Date.now()
     ? 'ready'
     : snapshot?.phase ?? 'ready';
+  const cadenceStartsAt = snapshot?.phase === 'running' ? snapshot.startedAtMs : null;
   useEffect(() => {
     const pedometer = Platform.OS === 'ios' ? NativeModules.RunCadence as IosCadence | undefined : undefined;
-    if (!pedometer || phase !== 'running') {
+    if (!pedometer || cadenceStartsAt === null) {
       setIosCadence(null);
       return;
     }
@@ -158,7 +176,8 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
     const start = () => {
       if (started || AppState.currentState === 'background' || AppState.currentState === 'inactive') return;
       started = true;
-      pedometer.start();
+      cadenceSummary.current = {total: 0, samples: 0};
+      pedometer.start(cadenceStartsAt);
     };
     start();
     const listener = AppState.addEventListener('change', state => {
@@ -166,6 +185,7 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
     });
     const timer = setInterval(async () => {
       if (!started) return;
+      await collectIosCadence();
       try {
         const value = await pedometer.current();
         if (active) {
@@ -186,7 +206,7 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
       listener.remove();
       if (started) pedometer.stop();
     };
-  }, [phase]);
+  }, [collectIosCadence, cadenceStartsAt]);
   return {
     phase, countdownEndsAt,
     elapsedSec: Math.floor((snapshot?.elapsedMs ?? 0) / 1000), distanceKm: snapshot?.distanceKm ?? 0, speedKmh: snapshot?.speedKmh ?? 0,
@@ -198,7 +218,8 @@ export function useRunSession({context, restore}: {context: RunContext; restore?
     finish: async () => {
       if (current.current?.phase === 'finished') {
         stopGPS();
-        return sessionResult(current.current);
+        await collectIosCadence();
+        return sessionResult(accumulator.current?.snapshot() ?? current.current);
       }
       const final = await change('finish');
       return final ? sessionResult(final) : null;

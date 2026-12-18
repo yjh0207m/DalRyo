@@ -23,7 +23,8 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowUp, Trash2, UserRound, X } from 'lucide-react-native';
+import { ArrowUp, Flag, Trash2, UserRound, X } from 'lucide-react-native';
+import { reportContent } from './reportContent';
 import { AppText, Button, IconButton } from '../../components/ui';
 import { colors, fonts } from '../../theme';
 import { useComments } from '../../hooks/useComments';
@@ -446,6 +447,11 @@ export function CommentsSheet({
                           </AppText>
                         </Pressable>
                       </View>
+                      {comment.uid !== myUid() && (
+                        <IconButton icon={Flag} size={32} variant="plain"
+                          accessibilityLabel="댓글 신고"
+                          onPress={() => reportContent(postId, comment.comment_id)} />
+                      )}
                       {(comment.uid === myUid() || post?.uid === myUid()) && (
                         <IconButton
                           icon={Trash2}

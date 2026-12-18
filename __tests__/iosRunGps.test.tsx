@@ -43,7 +43,7 @@ test('iOS uses the live GPS status after a session starts and recovers on an acc
     });
     await act(() => session.begin());
     expect(session.phase).toBe('running');
-    expect(session.gpsStatus).toBe('tracking');
+    expect(session.gpsStatus).toBe('requesting');
     const [fix, fail] = jest.mocked(Geolocation.watchPosition).mock.calls[0];
     await act(() =>
       fail?.({

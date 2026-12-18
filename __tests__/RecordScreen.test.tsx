@@ -3,7 +3,9 @@ import { StyleSheet, Text, View as MockView } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { RecordScreen } from '../src/screens/run/RecordScreen';
 import type { RunDocument } from '../src/types/run.types';
+import type { PendingRun } from '../src/services/runOutbox.service';
 const mockDetail = jest.fn();
+let mockStatus = 'success';
 const now = new Date();
 const mockRuns = [1, 2].map(day => ({
   run_id: `run-${day}`,
@@ -20,12 +22,16 @@ const mockRuns = [1, 2].map(day => ({
 jest.mock('../src/hooks/useRunRecords', () => ({
   useRunRecords: () => ({
     runs: mockRuns,
-    status: 'success',
+    status: mockStatus,
     retry: jest.fn(),
   }),
 }));
 jest.mock('../src/services/run.service', () => ({
   fetchMonthlyRuns: jest.fn(),
+  describePendingRun: (entry: PendingRun) => ({
+    ...mockRuns[0], run_id: entry.id, distance_km: entry.result.distanceKm,
+    started_at: {toDate: () => new Date(entry.result.startedAt)},
+  }),
   getRunStartedAtDate: (run: RunDocument) =>
     (run.started_at as { toDate: () => Date }).toDate(),
 }));
@@ -46,13 +52,15 @@ jest.mock(
 let tree: Renderer.ReactTestRenderer;
 afterEach(async () => {
   await act(() => tree?.unmount());
+  mockStatus = 'success';
 });
-async function render() {
+async function render(pendingRuns?: PendingRun[]) {
   await act(async () => {
     tree = Renderer.create(
       <RecordScreen
         onNotificationPress={jest.fn()}
         onSettingsPress={jest.fn()}
+        pendingRuns={pendingRuns}
       />,
     );
   });
@@ -72,6 +80,16 @@ test('the journal opens the selected saved record directly', async () => {
   expect(entries()).toHaveLength(2);
   await act(() => entries()[0].props.onPress());
   expect(mockDetail.mock.calls.at(-1)?.[0].run.run_id).toBe('run-1');
+});
+test('a cold record screen can open a queued run even when the server list fails', async () => {
+  mockStatus = 'error';
+  const pending = {id: 'local-run', result: {startedAt: now.getTime(), distanceKm: 3.2}} as PendingRun;
+  await render([pending]);
+  expect(entries()).toHaveLength(1);
+  await act(() => entries()[0].props.onPress());
+  expect(mockDetail.mock.calls.at(-1)?.[0]).toMatchObject({
+    run: {run_id: 'local-run', distance_km: 3.2}, pending: true,
+  });
 });
 test('calendar selection filters the list and returning to journal clears the filter', async () => {
   await render();

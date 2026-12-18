@@ -32,6 +32,7 @@ object RunJournal {
   private var lastFix: Location? = null
   private var rejected = 0
   private var lastReceived = 0L
+  private var lastCadenceSampleAt = 0L
   private val steps = ArrayDeque<Long>()
   private fun file(context: Context) = AtomicFile(File(context.filesDir, "active-run-v1.json"))
   fun load(context: Context): JSONObject? {
@@ -73,8 +74,9 @@ object RunJournal {
     }
     state = JSONObject().put("version", 1).put("context", metadata).put("phase", "running")
       .put("startedAtMs", System.currentTimeMillis() + countdownMs).put("elapsedMs", 0).put("distanceKm", 0)
-      .put("route", JSONArray()).put("speedKmh", 0).put("gpsStatus", "tracking")
+      .put("route", JSONArray()).put("speedKmh", 0).put("gpsStatus", "requesting")
     activeSince = SystemClock.elapsedRealtime() + countdownMs; lastFix = null; rejected = 0; steps.clear()
+    lastReceived = 0L; lastCadenceSampleAt = 0L
     persist(context)
     return snapshot(context)!!
   }
@@ -108,6 +110,13 @@ object RunJournal {
     if (atMs < started || (steps.peekLast()?.let { atMs - it < 200 } == true)) return
     cadence(atMs)
     steps.addLast(atMs)
+    if (atMs - lastCadenceSampleAt >= 1000) cadence(atMs)?.let { sample ->
+      state?.let { run ->
+        run.put("cadenceTotal", run.optLong("cadenceTotal") + sample)
+        run.put("cadenceSamples", run.optInt("cadenceSamples") + 1)
+      }
+      lastCadenceSampleAt = atMs
+    }
   }
   private fun cadence(nowMs: Long): Int? {
     while (steps.isNotEmpty() && nowMs - steps.first > 5000) steps.removeFirst()
@@ -136,7 +145,20 @@ object RunJournal {
           return
         }
         rejected = 0
-        s.put("distanceKm", s.getDouble("distanceKm") + step)
+        val beforeKm = s.getDouble("distanceKm")
+        val afterKm = beforeKm + step
+        val firstBoundary = floor(beforeKm).toInt() + 1
+        val lastBoundary = min(100, floor(afterKm).toInt())
+        if (firstBoundary <= lastBoundary) {
+          val splits = s.optJSONArray("kmSplitsMs") ?: JSONArray().also { s.put("kmSplitsMs", it) }
+          val previousActiveMs = s.optLong("elapsedMs") +
+            (previous.elapsedRealtimeNanos / 1_000_000L - startedAt).coerceAtLeast(0)
+          while (splits.length() < firstBoundary - 1) splits.put(JSONObject.NULL)
+          for (km in firstBoundary..lastBoundary) {
+            splits.put(previousActiveMs + dt * 1000 * (km - beforeKm) / step)
+          }
+        }
+        s.put("distanceKm", afterKm)
         val speed = if (fix.hasSpeed() && fix.speed > 0) min(45.0, fix.speed * 3.6) else implied
         s.put("speedKmh", s.optDouble("speedKmh") * 0.6 + speed * 0.4)
       }

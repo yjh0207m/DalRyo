@@ -216,6 +216,8 @@ export function RunningScreen({
     ? '일시정지'
     : session.phase === 'ready'
     ? '시작 준비'
+    : session.phase === 'finished'
+    ? '달리기 종료'
     : '기록 중';
   return (
     <View style={styles.screen}>

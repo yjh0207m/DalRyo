@@ -40,6 +40,20 @@ test('a lost acknowledgement times out without deleting the durable copy',async(
  await jest.advanceTimersByTimeAsync(8001);expect(await uploading).toBeInstanceOf(Error);expect(await pendingRuns('owner')).toHaveLength(1);
  resolve({run_id:id});await Promise.resolve();expect(await pendingRuns('owner')).toHaveLength(1);jest.useRealTimers();
 });
+test('another finish is written to disk while an earlier run is waiting for the network', async () => {
+  const previous = await queueRun(context, result);
+  let complete!: (value: unknown) => void;
+  let started!: () => void;
+  const saving = new Promise<void>(resolve => {started = resolve;});
+  mockSave.mockImplementationOnce(() => new Promise(resolve => {complete = resolve; started();}));
+  const uploading = uploadPendingRun('owner', previous);
+  await saving;
+  const next = await queueRun(context, {...result, startedAt: new Date(200000)});
+  expect((await pendingRuns('owner')).map(run => run.id)).toEqual([previous, next]);
+  complete({run_id: previous});
+  await uploading;
+  expect((await pendingRuns('owner')).map(run => run.id)).toEqual([next]);
+});
 test('a competing automatic retry returns the existing canonical record after the queue was acknowledged',async()=>{
  const id=await queueRun(context,result);
  mockServerGet.mockResolvedValue({exists:()=>true,get:()=> 'owner',data:()=>({run_id:id})});

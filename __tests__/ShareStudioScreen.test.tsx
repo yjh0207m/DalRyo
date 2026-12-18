@@ -307,7 +307,7 @@ test('by default the post is just the card image: no automatic text, the locatio
   expect(createPostInput()).toEqual({
     postId: 'post-1',
     text: '',
-    visibility: 'public',
+    visibility: 'followers',
     imageUrl: 'https://storage.example/posts/u/card.jpg',
     runId: 'run-1',
   });
@@ -325,6 +325,14 @@ test('what the user types is what gets posted, with the tags tidied up', async (
   expect(createPostInput().text).toBe(
     '한강에서 상쾌하게 달렸어요\n#러닝 #한강 #오운완',
   );
+});
+
+test('a private card with hidden stats sends neither a public audience nor an attached run', async () => {
+  await render();
+  await press('나만 보기');
+  await press('기록 숨기기');
+  await press('피드에 게시');
+  expect(createPostInput()).toMatchObject({visibility: 'private', runId: null});
 });
 
 test('typed text that is cleared again is not posted', async () => {

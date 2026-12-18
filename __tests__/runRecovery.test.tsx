@@ -14,7 +14,7 @@ test('unreadable local data reports an error instead of pretending no recovery e
  mockRead.mockRejectedValue(new Error('corrupt disk'));await render();expect(latest.status).toBe('error');expect(mockCommand).not.toHaveBeenCalled();
 });
 test('a finished checkpoint already copied into the durable outbox is reconciled without duplicate recovery',async()=>{
- mockRead.mockResolvedValue({...snapshot,phase:'finished'});mockPending.mockResolvedValue([{id:'owner_100'}]);mockUpload.mockRejectedValue(new Error('offline'));
+ mockRead.mockResolvedValue({...snapshot,phase:'finished'});mockPending.mockResolvedValue([{id:'owner_100',context:{uid:'owner'}}]);mockUpload.mockRejectedValue(new Error('offline'));
  await render();expect(mockCommand).toHaveBeenCalledWith(expect.objectContaining({startedAtMs:100}),'clear');expect(latest.active).toBeNull();expect(latest.pending).toBe(1);expect(latest.status).toBe('ready');
 });
 test('an old account response cannot replace the new account recovery screen',async()=>{
@@ -22,4 +22,12 @@ test('an old account response cannot replace the new account recovery screen',as
  mockRead.mockImplementation((uid:string)=>uid==='owner'?delayed:Promise.resolve({...snapshot,context:{uid}}));
  await render();await act(async()=>{tree.update(<Probe uid="new-owner"/>);});
  await act(async()=>{old(snapshot);});expect(latest.active?.context.uid).toBe('new-owner');
+});
+test('a failed upload does not prevent a later finished run from syncing', async () => {
+ mockPending.mockResolvedValue([
+   {id:'owner_100',context:{uid:'owner'}}, {id:'owner_200',context:{uid:'owner'}},
+ ]);
+ mockUpload.mockRejectedValueOnce(new Error('first record not accepted'));
+ await render();
+ expect(mockUpload.mock.calls).toEqual([['owner','owner_100'],['owner','owner_200']]);
 });

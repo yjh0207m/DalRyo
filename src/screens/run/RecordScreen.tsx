@@ -35,9 +35,11 @@ import { RunRecordsStatus } from '../../components/ui/RunRecordsStatus';
 import { useRunRecords } from '../../hooks/useRunRecords';
 import { TAB_BAR_HEIGHT } from '../../navigation/BottomTabBar';
 import {
+  describePendingRun,
   fetchMonthlyRuns,
   getRunStartedAtDate,
 } from '../../services/run.service';
+import type { PendingRun } from '../../services/runOutbox.service';
 import { colors, fonts, radius, spacing } from '../../theme';
 import type { RunDocument } from '../../types/run.types';
 import { formatDuration, formatPace } from '../../utils/pace';
@@ -52,11 +54,13 @@ type Props = {
   onNotificationPress: () => void;
   onSettingsPress: () => void;
   character?: CharacterDocument | null;
+  pendingRuns?: PendingRun[];
   onSubpageChange?: (open: boolean) => void;
   // 기록 상세의 오운완 카드를 피드에 올린 뒤 호출된다
   onPosted?: () => void;
 };
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+const NO_PENDING: PendingRun[] = [];
 const GOAL_LABELS = {
   free: '자유 달리기',
   time: '시간 목표',
@@ -69,6 +73,7 @@ export function RecordScreen({
   onSettingsPress,
   hasUnread,
   character = null,
+  pendingRuns = NO_PENDING,
   onSubpageChange,
   onPosted,
 }: Props) {
@@ -91,7 +96,15 @@ export function RecordScreen({
     () => fetchMonthlyRuns(year, month),
     [year, month],
   );
-  const { runs, status, retry } = useRunRecords(loadRuns);
+  const { runs: fetchedRuns, status, retry } = useRunRecords(loadRuns, pendingRuns.length);
+  const localIds = useMemo(() => new Set(pendingRuns.map(entry => entry.id)), [pendingRuns]);
+  const runs = useMemo(() => fetchedRuns.filter(run => !localIds.has(run.run_id)), [fetchedRuns, localIds]);
+  const localRecords = pendingRuns.filter(entry => {
+    const date = new Date(entry.result.startedAt);
+    return date.getFullYear() === year && date.getMonth() === month &&
+      (selectedDay === null || date.getDate() === selectedDay);
+  }).map(entry => describePendingRun(entry)).reverse();
+  const selectedRecord = selectedRun && (runs.find(run => run.run_id === selectedRun.run_id) ?? selectedRun);
   const isCurrentMonth = year === now.getFullYear() && month === now.getMonth();
   const runsByDay = useMemo(() => {
     const grouped = new Map<number, RunDocument[]>();
@@ -156,7 +169,7 @@ export function RecordScreen({
             onPress={() => moveMonth(1)}
           />
         </View>
-        {status === 'success' && (
+        {status === 'success' && (runs.length > 0 || localRecords.length === 0) && (
           <Card style={styles.monthHero}>
             <View style={styles.monthHeroHeading}>
               <AppText variant="label" color={colors.primaryInk}>
@@ -313,12 +326,21 @@ export function RecordScreen({
             </View>
           </Card>
         )}
+        {localRecords.length > 0 && (
+          <View style={styles.section}>
+            <AppText variant="subheading">이 기기에 저장한 기록</AppText>
+            <AppText variant="caption" color={colors.textMuted}>연결되면 자동으로 동기화해요</AppText>
+            {localRecords.map(run => (
+              <RunCard key={run.run_id} run={run} onOpen={() => setSelectedRun(run)} />
+            ))}
+          </View>
+        )}
         {status !== 'success' ? (
           <Card tone="flat" padded={false} style={styles.section}>
             <RunRecordsStatus status={status} onRetry={retry} />
           </Card>
         ) : (
-          <>
+          (localRecords.length === 0 || (selectedRuns ?? runs).length > 0) && <>
             <View style={styles.sectionHeading}>
               <AppText variant="heading">
                 {selectedDay === null
@@ -369,14 +391,15 @@ export function RecordScreen({
       >
         {list}
       </View>
-      {selectedRun && (
+      {selectedRecord && (
         <SlideScreen
-          key={selectedRun.run_id}
+          key={selectedRecord.run_id}
           onBack={() => setSelectedRun(null)}
         >
           {back => (
             <RunDetailScreen
-              run={selectedRun}
+              run={selectedRecord}
+              pending={localIds.has(selectedRecord.run_id)}
               character={character}
               onBack={back}
               onPosted={onPosted}

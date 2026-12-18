@@ -18,8 +18,16 @@ export type RunSessionSnapshot = {
   distanceKm: number;
   speedKmh: number;
   cadenceSpm?: number | null;
+  cadenceTotal?: number;
+  cadenceSamples?: number;
+  kmSplitsMs?: (number | null)[];
   route: GpsPoint[];
-  gpsStatus: 'tracking' | 'error' | 'denied';
+  gpsStatus: 'requesting' | 'tracking' | 'error' | 'denied';
   interrupted?: boolean;
 };
-export type RunResult = {startedAt: Date; durationSec: number; distanceKm: number; avgSpeedKmh: number; calories: number; route: GpsPoint[]};
+export type RunResult = {
+  startedAt: Date; durationSec: number; distanceKm: number; avgSpeedKmh: number;
+  calories: number; route: GpsPoint[];
+  avgCadenceSpm?: number;
+  kmSplitsSec?: (number | null)[];
+};

@@ -105,3 +105,20 @@ test('a group distance goal freezes the record at the first qualifying GPS fix',
   expect(finished.distanceKm).toBeLessThan(0.105);
   expect(finished.elapsedMs).toBe(34000);
 });
+
+test('kilometre splits use active time and survive a paused checkpoint', () => {
+  const run = new RunAccumulator(state(), false, 100000);
+  run.fix(fix(37, 100000));
+  walk(run, 100000, 250, 4, time => time);
+  run.recordCadence(338, 2);
+  const paused = run.change('paused', 350000);
+  const restored = new RunAccumulator(JSON.parse(JSON.stringify(paused)), true);
+  restored.change('running', 410000);
+  restored.fix(fix(metersNorth(1000), 410000));
+  for (let i = 1; i <= 251; i++) {
+    restored.fix(fix(metersNorth(1000 + 4 * i), 410000 + i * 1000));
+  }
+  expect(sessionResult(restored.change('finished', 661000))).toMatchObject({
+    durationSec: 501, kmSplitsSec: [250, 250], avgCadenceSpm: 169,
+  });
+});

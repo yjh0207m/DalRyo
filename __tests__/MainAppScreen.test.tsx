@@ -240,6 +240,7 @@ jest.mock('../src/hooks/useRunRecovery', () => ({
     status: 'ready',
     active: null,
     pending: 0,
+    entries: [],
     syncing: false,
     dismiss: jest.fn(),
     refresh: jest.fn(),

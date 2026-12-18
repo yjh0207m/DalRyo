@@ -5,6 +5,8 @@
 @property(nonatomic, strong) CMPedometer *pedometer;
 @property(nonatomic, strong, nullable) NSNumber *stepsPerMinute;
 @property(nonatomic, strong, nullable) NSDate *sampleDate;
+@property(nonatomic) double cadenceTotal;
+@property(nonatomic) NSInteger cadenceSamples;
 @end
 
 @implementation RunCadence
@@ -16,7 +18,7 @@ RCT_EXPORT_MODULE()
   return dispatch_get_main_queue();
 }
 
-RCT_EXPORT_METHOD(start)
+RCT_EXPORT_METHOD(start:(double)earliestSampleMs)
 {
   if (self.pedometer || ![CMPedometer isCadenceAvailable] ||
       CMPedometer.authorizationStatus == CMAuthorizationStatusDenied ||
@@ -25,7 +27,10 @@ RCT_EXPORT_METHOD(start)
   }
 
   CMPedometer *pedometer = [CMPedometer new];
+  self.cadenceTotal = 0;
+  self.cadenceSamples = 0;
   self.pedometer = pedometer;
+  NSDate *earliestSample = [NSDate dateWithTimeIntervalSince1970:earliestSampleMs / 1000];
   __weak typeof(self) weakSelf = self;
   __weak CMPedometer *weakPedometer = pedometer;
   [pedometer startPedometerUpdatesFromDate:[NSDate date] withHandler:^(CMPedometerData *data, NSError *error) {
@@ -33,8 +38,14 @@ RCT_EXPORT_METHOD(start)
       RunCadence *module = weakSelf;
       CMPedometer *source = weakPedometer;
       if (!module || !source || module.pedometer != source) return;
-      double cadence = data.currentCadence.doubleValue;
-      module.stepsPerMinute = !error && cadence > 0 ? @(cadence * 60) : nil;
+      if (!data.endDate || [data.endDate compare:earliestSample] == NSOrderedAscending) return;
+      double cadence = data.currentCadence.doubleValue * 60;
+      BOOL valid = !error && cadence > 0 && cadence <= 300;
+      if (valid && (!module.sampleDate || [data.endDate compare:module.sampleDate] == NSOrderedDescending)) {
+        module.cadenceTotal += cadence;
+        module.cadenceSamples += 1;
+      }
+      module.stepsPerMinute = valid ? @(cadence) : nil;
       module.sampleDate = data.endDate;
     });
   }];
@@ -52,6 +63,11 @@ RCT_EXPORT_METHOD(current:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseReje
 {
   resolve(self.sampleDate && -[self.sampleDate timeIntervalSinceNow] <= 10
     ? self.stepsPerMinute : nil);
+}
+
+RCT_EXPORT_METHOD(summary:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+{
+  resolve(@{@"total": @(self.cadenceTotal), @"samples": @(self.cadenceSamples)});
 }
 
 @end

@@ -2,6 +2,31 @@ import firestore from '@react-native-firebase/firestore';
 import {auth, firestore as db} from '../lib/firebase';
 import type {GpsPoint, RunDocument, RunGoalType, RunSummary} from '../types/run.types';
 import {calculateAveragePace} from '../utils/pace';
+import type {PendingRun} from './runOutbox.service';
+
+export function describePendingRun({id, context, result}: PendingRun): RunDocument {
+  return {
+    run_id: id,
+    uid: context.uid,
+    goal_type: context.goal.goalType,
+    goal_value: context.goal.goalValue,
+    started_at: firestore.Timestamp.fromMillis(result.startedAt),
+    ended_at: null,
+    duration_sec: result.durationSec,
+    distance_km: result.distanceKm,
+    avg_pace_sec: calculateAveragePace(result.durationSec, result.distanceKm),
+    avg_speed_kmh: result.avgSpeedKmh,
+    avg_heart_rate: null,
+    ...(result.avgCadenceSpm ? {avg_cadence_spm: result.avgCadenceSpm} : {}),
+    ...(result.kmSplitsSec ? {km_splits_sec: result.kmSplitsSec} : {}),
+    calories: result.calories,
+    route: result.route,
+    park_id: context.goal.parkId ?? null,
+    course_id: context.goal.courseId,
+    exp_earned: 0,
+    created_at: firestore.Timestamp.fromMillis(result.startedAt),
+  };
+}
 
 export async function saveRunRecord({
   goalType,
@@ -12,6 +37,8 @@ export async function saveRunRecord({
   avgSpeedKmh,
   calories,
   route,
+  avgCadenceSpm,
+  kmSplitsSec,
   parkId = null,
   courseId = null,
   expectedUid,
@@ -24,6 +51,8 @@ export async function saveRunRecord({
   avgSpeedKmh: number;
   calories: number;
   route: GpsPoint[];
+  avgCadenceSpm?: number;
+  kmSplitsSec?: (number | null)[];
   parkId?: string | null;
   courseId?: string | null;
   expectedUid?: string;
@@ -50,6 +79,8 @@ export async function saveRunRecord({
     avg_pace_sec: calculateAveragePace(durationSec, distanceKm),
     avg_speed_kmh: avgSpeedKmh,
     avg_heart_rate: null,
+    ...(avgCadenceSpm ? {avg_cadence_spm: avgCadenceSpm} : {}),
+    ...(kmSplitsSec ? {km_splits_sec: kmSplitsSec} : {}),
     calories,
     route,
     park_id: parkId,

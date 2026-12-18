@@ -28,6 +28,7 @@ import {
   ChevronLeft,
   Settings as SettingsIcon,
   EyeOff,
+  Flag,
   Footprints as FootprintsIcon,
   MapPin,
   MessageCircle,
@@ -67,6 +68,8 @@ import {
   tabBarBottom,
 } from '../../navigation/BottomTabBar';
 import { colors, fonts, radius, spacing } from '../../theme';
+import { POST_AUDIENCE as VISIBILITY, PostVisibilityPicker } from '../../components/ui/PostVisibilityPicker';
+import { reportContent } from './reportContent';
 import { useHiddenContent } from '../../hooks/useHiddenContent';
 import { useServerFeed } from '../../hooks/useServerFeed';
 import { usePostAuthor } from '../../hooks/usePostAuthor';
@@ -122,11 +125,6 @@ type Route =
   | { page: 'saved' }
   | { page: 'chat'; peer?: string; roomId?: string };
 const WRITE_SIZE = 52;
-const VISIBILITY = {
-  public: '전체 공개',
-  followers: '팔로워 공개',
-  private: '나만 보기',
-};
 
 export function CommunityScreen(props: Props) {
   const [comments, setComments] = useState<{
@@ -709,31 +707,6 @@ function Avatar({ uri, size = 44 }: { uri: string | null; size?: number }) {
     </View>
   );
 }
-function Tab({
-  label,
-  selected,
-  onPress,
-}: {
-  label: string;
-  selected: boolean;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="tab"
-      accessibilityState={{ selected }}
-      onPress={onPress}
-      style={[styles.tab, selected && styles.selectedTab]}
-    >
-      <AppText
-        variant="caption"
-        color={selected ? colors.primaryInk : colors.textMuted}
-      >
-        {label}
-      </AppText>
-    </Pressable>
-  );
-}
 function Loading() {
   return <ActivityIndicator style={styles.loading} color={colors.primary} />;
 }
@@ -933,6 +906,7 @@ export function PostCard({
       ]
     : [
         { label: '이 게시물 보지 않음', icon: EyeOff, onPress: hide },
+        { label: '게시물 신고', icon: Flag, onPress: () => reportContent(post.post_id) },
         {
           label: `${authorName} 차단`,
           icon: Ban,
@@ -1341,22 +1315,7 @@ export function Composer({
           </>
         )}
         <AppText variant="subheading">공개 범위</AppText>
-        <View style={styles.tabs}>
-          {(
-            Object.entries(VISIBILITY) as Array<
-              [SocialPost['visibility'], string]
-            >
-          ).map(([value, label]) => (
-            <Tab
-              key={value}
-              label={label}
-              selected={visibility === value}
-              onPress={() => {
-                setVisibility(value);
-              }}
-            />
-          ))}
-        </View>
+        <PostVisibilityPicker value={visibility} onChange={setVisibility} />
         {error && (
           <AppText color={colors.danger} accessibilityRole="alert">
             {error}
@@ -2354,13 +2313,6 @@ const styles = StyleSheet.create({
     gap: 20,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
-  },
-  tab: {
-    flex: 1,
-    alignItems: 'center',
-    paddingVertical: 16,
-    borderBottomWidth: 2,
-    borderBottomColor: 'transparent',
   },
   selectedTab: { borderBottomColor: colors.primary },
   loading: { marginVertical: 40 },

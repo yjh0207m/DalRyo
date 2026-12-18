@@ -57,7 +57,7 @@ type RunFlow =
 export function MainAppScreen({user, character, onHomeReady}: Props) {
   const [activeTab, setActiveTab] = useState<MainTab>('home');
   const [runFlow, setRunFlow] = useState<RunFlow | null>(null);
-  const savingRun = useRef(false);
+  const savingRuns = useRef(new Set<string>());
   const [runSheetOpen, setRunSheetOpen] = useState(false);
   const [parksOpen,setParksOpen]=useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -150,8 +150,9 @@ export function MainAppScreen({user, character, onHomeReady}: Props) {
   };
 
   const saveRun = async (flow: Extract<RunFlow, {phase: 'running' | 'saving'}>, result: RunResult) => {
-    if (savingRun.current) return;
-    savingRun.current = true;
+    const sessionKey = flow.context.sessionKey;
+    if (savingRuns.current.has(sessionKey)) return;
+    savingRuns.current.add(sessionKey);
     let localId = flow.phase === 'saving' ? flow.localId : undefined;
     setRunFlow({...flow, phase: 'saving', result, localId, saveFailed: false});
 
@@ -161,16 +162,18 @@ export function MainAppScreen({user, character, onHomeReady}: Props) {
       setRunFlow({...flow, phase: 'saving', result, localId, saveFailed: false});
       const run = await uploadPendingRun(flow.context.uid, localId);
       recovery.refresh();
-      setRunFlow({
+      setRunFlow(current => current?.phase === 'saving' && current.context.sessionKey === sessionKey ? {
         phase: 'complete',
         before: {stageBefore: flow.stageBefore, totalKmBefore: flow.totalKmBefore, wasFrozen: flow.wasFrozen},
         run,
-      });
+      } : current);
     } catch {
       recovery.refresh();
-      setRunFlow({...flow, phase: 'saving', result, localId, saveFailed: true});
+      setRunFlow(current => current?.phase === 'saving' && current.context.sessionKey === sessionKey
+        ? {...flow, phase: 'saving', result, localId, saveFailed: true}
+        : current);
     } finally {
-      savingRun.current = false;
+      savingRuns.current.delete(sessionKey);
     }
   };
 
@@ -197,7 +200,7 @@ export function MainAppScreen({user, character, onHomeReady}: Props) {
     if (runFlow.phase === 'running') {
       if (runFlow.restore && runFlow.context.roomId && user) {
         return <TogetherScreen user={user} character={character} restore={runFlow.restore}
-          onBack={() => closeRunFlow('home')} onPosted={() => closeRunFlow('community')} />;
+          onRunStored={recovery.refresh} onBack={() => closeRunFlow('home')} onPosted={() => closeRunFlow('community')} />;
       }
       return (
         <RunningScreen
@@ -230,10 +233,13 @@ export function MainAppScreen({user, character, onHomeReady}: Props) {
                 : '저장 공간을 확인한 뒤 다시 시도해 주세요.'
               : runFlow.localId ? '서버와 동기화하는 중이에요.' : '기기에 기록을 저장하고 있어요.'}
           </AppText>
-          {runFlow.saveFailed && (
+          {(runFlow.localId || runFlow.saveFailed) && (
             <View style={styles.saveActions}>
-              <Button label={runFlow.localId ? '동기화 다시 시도' : '다시 보관'} onPress={() => saveRun(runFlow, runFlow.result)} />
-              <Button label="홈으로" variant="ghost" onPress={() => closeRunFlow('home')} />
+              {runFlow.saveFailed && (
+                <Button label={runFlow.localId ? '동기화 다시 시도' : '다시 보관'} onPress={() => saveRun(runFlow, runFlow.result)} />
+              )}
+              <Button label={runFlow.localId ? '기록에서 보기' : '홈으로'} variant="ghost"
+                onPress={() => closeRunFlow(runFlow.localId ? 'records' : 'home')} />
             </View>
           )}
         </View>
@@ -274,13 +280,14 @@ export function MainAppScreen({user, character, onHomeReady}: Props) {
     if(startRun({goalType:'distance',goalValue:km,parkId:park.park_id,parkName:park.name,courseId}))setParksOpen(false);
   }}/>}</SlideScreen>;
   else if (notificationsOpen) overlay = <SlideScreen key="notifications" onBack={() => setNotificationsOpen(false)}>{back => <NotificationsScreen onBack={back} onNavigate={openNotificationTarget} />}</SlideScreen>;
-  else if (together && user && character) overlay = <SlideScreen key="together" onBack={() => setTogether(null)}>{back => <TogetherScreen user={user} character={character} initialFriendUid={together.friendUid} onBack={back} onPosted={() => {setTogether(null); setActiveTab('community');}} />}</SlideScreen>;
+  else if (together && user && character) overlay = <SlideScreen key="together" onBack={() => setTogether(null)}>{back => <TogetherScreen user={user} character={character} initialFriendUid={together.friendUid} onRunStored={recovery.refresh} onBack={back} onPosted={() => {setTogether(null); setActiveTab('community');}} />}</SlideScreen>;
 
   const renderTab = (tab: MainTab) => {
     if (tab === 'home') return <HomeScreen user={user} character={character} onItemsPress={() => setInventoryMode('owned')} onReady={onHomeReady} {...header} />;
     if (tab === 'growth') return <GrowthScreen user={user} character={character} {...header} />;
     if (tab === 'community') return <CommunityScreen key={communityKey} {...header} onProfileSettingsPress={openProfileSettings} initialRoute={communityLink ?? undefined} onInitialRouteHandled={() => setCommunityLink(null)} onSubpageChange={setCommunitySubpage} onTogetherPress={friendUid => setTogether({friendUid})}/>;
-    if (tab === 'records') return <RecordScreen {...header} character={character} onSubpageChange={setRecordSubpage} onPosted={() => setActiveTab('community')}/>;
+    if (tab === 'records') return <RecordScreen {...header} character={character} pendingRuns={recovery.entries}
+      onSubpageChange={setRecordSubpage} onPosted={() => setActiveTab('community')}/>;
     return null;
   };
 
@@ -291,7 +298,9 @@ export function MainAppScreen({user, character, onHomeReady}: Props) {
         {recovery.pending > 0 && <View style={styles.pendingBanner}><AppText variant="caption" style={styles.pendingText}>기기에 보관한 기록 {recovery.pending}개 · {recovery.syncing ? '동기화 중' : '연결되면 자동 동기화'}</AppText><Button label="동기화" size="md" variant="ghost" disabled={recovery.syncing} onPress={recovery.sync}/></View>}
         <TabPagerView pager={pager} renderTab={renderTab} />
         {!(activeTab === 'community' && communitySubpage) && !(activeTab === 'records' && recordSubpage) && <BottomTabBar activeTab={activeTab} onChange={tab => (tab === 'run' ? openRunSheet() : pager.goTo(tab))} />}
-        <RunStartSheet visible={runSheetOpen} onClose={() => setRunSheetOpen(false)} onSelect={selectGoal} onParkPress={()=>{setRunSheetOpen(false);setParksOpen(true);}}/>
+        <RunStartSheet visible={runSheetOpen} onClose={() => setRunSheetOpen(false)} onSelect={selectGoal}
+          onParkPress={()=>{setRunSheetOpen(false);setParksOpen(true);}}
+          onTogetherPress={() => {setRunSheetOpen(false); setTogether({});}}/>
         {push.notice && <Pressable accessibilityRole="button" onPress={() => {push.dismiss(); openPush(push.notice?.roomId);}} style={styles.pushBanner}>
           <AppText variant="subheading">{push.notice.title}</AppText><AppText variant="caption">{push.notice.body}</AppText>
         </Pressable>}

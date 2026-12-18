@@ -20,6 +20,8 @@ export type RunDocument = {
   avg_pace_sec: number;
   avg_speed_kmh: number;
   avg_heart_rate: number | null;
+  avg_cadence_spm?: number;
+  km_splits_sec?: (number | null)[];
   calories: number;
   route: GpsPoint[];
   park_id: string | null;

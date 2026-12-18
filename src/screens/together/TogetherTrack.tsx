@@ -37,6 +37,14 @@ export function TogetherTrack({
   syncError,
 }: Props) {
   const peers = members.filter(member => member.uid !== uid);
+  const [now, setNow] = useState(Date.now);
+  const hasPeers = peers.length > 0;
+  useEffect(() => {
+    if (!hasPeers) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 5000);
+    return () => clearInterval(timer);
+  }, [hasPeers]);
   return (
     <View style={styles.track}>
       <View style={styles.heading}>
@@ -72,14 +80,15 @@ export function TogetherTrack({
           pet={character}
         />
         {peers.map(member => (
-          <PeerLane key={member.uid} member={member} goalKm={goalKm} />
+          <PeerLane key={member.uid} member={member} goalKm={goalKm}
+            stale={member.state !== 'finished' && (!member.updatedAtMs || now - member.updatedAtMs >= 25000)} />
         ))}
       </ScrollView>
     </View>
   );
 }
 
-function PeerLane({ member, goalKm }: { member: RoomMember; goalKm: number }) {
+function PeerLane({ member, goalKm, stale }: { member: RoomMember; goalKm: number; stale: boolean }) {
   const [runner, setRunner] = useState<RunnerProfile>();
   useEffect(() => {
     let live = true;
@@ -99,6 +108,7 @@ function PeerLane({ member, goalKm }: { member: RoomMember; goalKm: number }) {
         runner?.profile ? runner.profile.profile_image : member.profile_image
       }
       progress={member}
+      stale={stale}
       goalKm={goalKm}
       pet={runner?.pet}
     />
@@ -109,6 +119,7 @@ function TrackLane({
   name,
   photo,
   mine = false,
+  stale = false,
   progress,
   goalKm,
   pet,
@@ -116,6 +127,7 @@ function TrackLane({
   name: string;
   photo?: string | null;
   mine?: boolean;
+  stale?: boolean;
   progress: Props['own'];
   goalKm: number;
   pet?:
@@ -128,15 +140,17 @@ function TrackLane({
   const [width, setWidth] = useState(0);
   const position = useRef(new Animated.Value(0)).current;
   const ratio = Math.min(1, Math.max(0, progress.current_km / goalKm));
-  const running = progress.state === 'active';
+  const running = progress.state === 'active' && !stale;
   const finished = progress.state === 'finished';
   const status = finished
     ? ratio >= 1
       ? '완주'
       : '기록 종료'
+    : stale
+    ? '업데이트 대기'
     : running
     ? '달리는 중'
-    : '잠깐 쉬는 중';
+    : '일시정지';
   useEffect(() => {
     const animation = Animated.timing(position, {
       toValue: Math.max(0, width - 64) * ratio,

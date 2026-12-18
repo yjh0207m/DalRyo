@@ -27,7 +27,9 @@ import {
   newSocialId,
   socialError,
   socialRequest,
+  type SocialPost,
 } from '../../services/social.service';
+import { POST_AUDIENCE, PostVisibilityPicker } from '../../components/ui/PostVisibilityPicker';
 import { fetchCharacterImageUrl } from '../../services/character.service';
 import { fetchRunDistrict } from '../../services/runLocation.service';
 import { fetchCurrentUserDocument } from '../../services/user.service';
@@ -65,7 +67,8 @@ export function ShareStudioScreen({ character, run, onBack, onPosted }: Props) {
   // 게시물 내용과 태그는 비워 두고 직접 쓰게 한다. 비워도 올릴 수 있다
   const [content, setContent] = useState('');
   const [tags, setTags] = useState('');
-  // 공개 설정은 위치만 있다. 기본은 비공개이고, 공개하면 시·도·구 단위까지만 본문에 들어간다
+  const [visibility, setVisibility] = useState<SocialPost['visibility']>('followers');
+  // 위치를 포함해도 시·도·구 단위까지만 본문에 들어간다
   const [shareLocation, setShareLocation] = useState(false);
   const [location, setLocation] = useState<string | null>(null);
   const [locationLoading, setLocationLoading] = useState(true);
@@ -225,9 +228,9 @@ export function ShareStudioScreen({ character, run, onBack, onPosted }: Props) {
         await socialRequest('createPost', {
           postId,
           text,
-          visibility: 'public',
+          visibility,
           imageUrl: uploaded.url,
-          runId: run?.run_id ?? null,
+          runId: showStats ? run?.run_id ?? null : null,
         });
       },
       // 다시 시도할 수 있도록 성공하거나 포기할 때까지 캡처 파일을 남겨 둔다
@@ -431,6 +434,10 @@ export function ShareStudioScreen({ character, run, onBack, onPosted }: Props) {
             disabled={busy || !location}
             onChange={setShareLocation}
           />
+          <View style={styles.field}>
+            <AppText variant="label" color={colors.textMuted}>공개 범위</AppText>
+            <PostVisibilityPicker value={visibility} onChange={setVisibility} disabled={busy || posted} />
+          </View>
         </View>
         <Button
           label={busy ? '준비 중…' : posted ? '피드에 올렸어요' : '피드에 게시'}
@@ -438,7 +445,7 @@ export function ShareStudioScreen({ character, run, onBack, onPosted }: Props) {
           onPress={post}
         />
         <AppText variant="caption" color={colors.textMuted}>
-          피드에 게시하면 완성된 카드 이미지가 전체 공개로 올라가요.
+          게시물 공개 범위 · {POST_AUDIENCE[visibility]}
         </AppText>
       </ScrollView>
       <PhotoSourceSheet

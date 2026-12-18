@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Linking, StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import Svg, { Circle, Polyline } from 'react-native-svg';
 import type { GpsPoint } from '../../types/run.types';
-import { routeMapHtml } from '../../utils/routeMap';
+import { FINISH_COLOR, START_COLOR, routeMapHtml, routeSegments } from '../../utils/routeMap';
+import { projectRunRoute } from '../../utils/runRecords';
 import { AppText, Button } from '../ui';
 import { colors } from '../../theme';
 
@@ -10,9 +12,11 @@ import { colors } from '../../theme';
 export function RouteMap({
   route,
   compact = false,
+  offline = false,
 }: {
   route: readonly GpsPoint[];
   compact?: boolean;
+  offline?: boolean;
 }) {
   const html = useMemo(() => routeMapHtml(route, !compact), [route, compact]);
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>(
@@ -21,18 +25,42 @@ export function RouteMap({
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     setStatus('loading');
+    if (offline) return;
     const timer = setTimeout(
       () => setStatus(s => (s === 'loading' ? 'error' : s)),
       15000,
     );
     return () => clearTimeout(timer);
-  }, [html, revision]);
+  }, [html, offline, revision]);
   if (!html)
     return (
       <View style={[styles.empty, compact && styles.compactEmpty]}>
         <AppText color={colors.textMuted}>저장된 GPS 위치가 없어요.</AppText>
       </View>
     );
+  if (offline || status === 'error') {
+    const projected = projectRunRoute([...route]);
+    const points = projected.length ? projected : [{x: 150, y: 80}];
+    const first = points[0], last = points.at(-1);
+    return (
+      <View style={styles.wrapper}>
+        <View style={[styles.map, compact && styles.compactMap]}>
+          <Svg width="100%" height="100%" viewBox="-8 -8 316 176"
+            accessible accessibilityLabel="기기에 저장된 달리기 경로">
+            {routeSegments(points.map(point => [point.x, point.y])).map((line, index) => (
+              <Polyline key={index} points={line.points.map(point => point.join(',')).join(' ')}
+                stroke={line.color} strokeWidth={5} strokeLinecap="round" fill="none" />
+            ))}
+            {first && <Circle cx={first.x} cy={first.y} r={5} fill={START_COLOR} />}
+            {last && points.length > 1 && <Circle cx={last.x} cy={last.y} r={5} fill={FINISH_COLOR} />}
+          </Svg>
+        </View>
+        <AppText variant="caption" color={colors.textMuted}>GPS 경로 미리보기</AppText>
+        {!offline && <Button label="지도 다시 불러오기" size="md" variant="secondary"
+          onPress={() => {setStatus('loading'); setRevision(value => value + 1);}} />}
+      </View>
+    );
+  }
   return (
     <View style={styles.wrapper}>
       <View style={[styles.map, compact && styles.compactMap]}>
@@ -68,19 +96,6 @@ export function RouteMap({
         <AppText variant="caption" color={colors.textMuted}>
           지도를 불러오고 있어요…
         </AppText>
-      )}
-      {status === 'error' && (
-        <>
-          <AppText variant="caption" color={colors.textMuted}>
-            일부 지도를 불러오지 못했어요. 네트워크를 확인해 주세요.
-          </AppText>
-          <Button
-            label="지도 다시 불러오기"
-            size="md"
-            variant="secondary"
-            onPress={() => setRevision(v => v + 1)}
-          />
-        </>
       )}
       {!compact && (
         <AppText variant="label" color={colors.textMuted}>

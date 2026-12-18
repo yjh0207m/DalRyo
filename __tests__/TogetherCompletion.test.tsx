@@ -7,6 +7,8 @@ import type { UserDocument } from '../src/types/user.types';
 import type { RoomFriend, RoomInvite } from '../src/services/room.service';
 let mockPeer = false;
 let mockRoomState = 'running';
+let mockOwnState = 'active';
+let mockPeerAge = 0;
 let mockRoomId: string | null = 'room-one';
 const mockRequest = jest.fn(
   async (
@@ -53,7 +55,7 @@ jest.mock('../src/services/room.service', () => ({
         display_name: 'Me',
         current_km: 0,
         pace_sec: 0,
-        state: 'active',
+        state: mockOwnState,
       },
       ...(mockPeer
         ? [
@@ -64,6 +66,7 @@ jest.mock('../src/services/room.service', () => ({
               current_km: 3.2,
               pace_sec: 420,
               state: 'active',
+              updatedAtMs: Date.now() - mockPeerAge,
             },
           ]
         : []),
@@ -92,6 +95,8 @@ jest.mock('../src/services/runOutbox.service', () => ({
   queueRun: async () => 'pending',
   uploadPendingRun: (...args: unknown[]) => mockSave(...args),
 }));
+jest.mock('../src/services/run.service', () => ({describePendingRun: jest.fn()}));
+jest.mock('../src/screens/run/RunDetailScreen', () => ({RunDetailScreen: () => <MockView />}));
 jest.mock('../src/screens/run/RunningScreen', () => ({
   RunningScreen: (props: unknown) => {
     mockRunning(props);
@@ -254,6 +259,27 @@ test('the lobby renders the host and participant photos already present on the r
     mockRoomState = 'running';
     mockPeer = false;
     await act(() => tree.unmount());
+  }
+});
+
+test('a returning finisher can observe an active room and sees stale peer progress marked', async () => {
+  mockOwnState = 'finished';
+  mockPeer = true;
+  mockPeerAge = 30000;
+  const user = {uid: 'me'} as UserDocument;
+  const character = {stage: 'baby', character_type: 'rabbit'} as CharacterDocument;
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = Renderer.create(<TogetherScreen user={user} character={character} onBack={jest.fn()} />);
+    });
+    await act(() => tree.root.findByProps({label: '친구 달리기 보기'}).props.onPress());
+    expect(JSON.stringify(tree.toJSON())).toContain('업데이트 대기');
+  } finally {
+    mockOwnState = 'active';
+    mockPeer = false;
+    mockPeerAge = 0;
+    await act(() => tree?.unmount());
   }
 });
 

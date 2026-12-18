@@ -17,13 +17,20 @@ export function RunDetailScreen({
   character,
   onBack,
   onPosted,
+  pending = false,
 }: {
   run: RunDocument;
   character: CharacterDocument | null;
   onBack: () => void;
   onPosted?: () => void;
+  pending?: boolean;
 }) {
   const [share, setShare] = useState(false);
+  const splits = (run.km_splits_sec ?? []).flatMap((seconds, index) =>
+    typeof seconds === 'number' && Number.isFinite(seconds) && seconds > 0
+      ? [{km: index + 1, seconds}]
+      : [],
+  );
   const [parkLabel, setParkLabel] = useState<{
     name: string;
     course: string | null;
@@ -97,6 +104,11 @@ export function RunDetailScreen({
             의 발자국
           </AppText>
         </View>
+        {pending && (
+          <AppText variant="caption" color={colors.primaryInk}>
+            이 기기에 저장됨 · 연결되면 자동으로 동기화해요
+          </AppText>
+        )}
         <Card style={styles.stats}>
           <View style={styles.distance}>
             <AppText style={styles.distanceNumber} color={colors.primaryInk}>
@@ -110,20 +122,36 @@ export function RunDetailScreen({
             <DetailMetric
               label="시간"
               value={formatDuration(run.duration_sec)}
+              paired={!!run.avg_cadence_spm}
             />
             <DetailMetric
               label="평균 페이스"
               value={run.distance_km > 0 ? formatPace(run.avg_pace_sec) : '—'}
+              paired={!!run.avg_cadence_spm}
             />
-            <DetailMetric label="칼로리" value={`${run.calories} kcal`} />
+            <DetailMetric label="칼로리" value={`${run.calories} kcal`} paired={!!run.avg_cadence_spm} />
+            {!!run.avg_cadence_spm && (
+              <DetailMetric label="평균 케이던스" value={`${run.avg_cadence_spm} spm`} paired />
+            )}
           </View>
           <View style={styles.rewards}>
-            <Badge label={`획득 EXP ${run.exp_earned}`} />
+            {!pending && <Badge label={`획득 EXP ${run.exp_earned}`} />}
             <AppText variant="caption" color={colors.textMuted}>
               평균 속도 {run.avg_speed_kmh.toFixed(1)} km/h
             </AppText>
           </View>
         </Card>
+        {splits.length > 0 && (
+          <View style={styles.splits}>
+            <AppText variant="heading">1km 구간 페이스</AppText>
+            {splits.map(({km, seconds}) => (
+              <View key={km} style={styles.splitRow}>
+                <AppText color={colors.textMuted}>{km} km</AppText>
+                <AppText variant="subheading">{formatPace(seconds)} /km</AppText>
+              </View>
+            ))}
+          </View>
+        )}
         {!!run.park_id && (
           <View style={styles.parkInfo}>
             <Route size={16} color={colors.primaryInk} />
@@ -143,20 +171,20 @@ export function RunDetailScreen({
           <AppText variant="heading">내가 달린 길</AppText>
         </View>
         <Card padded={false} style={styles.mapCard}>
-          <RouteMap route={run.route ?? []} />
+          <RouteMap route={run.route ?? []} offline={pending} />
         </Card>
-        <Button
+        {!pending && <Button
           icon={Camera}
           label="오운완 카드"
           onPress={() => setShare(true)}
-        />
+        />}
       </ScrollView>
     </SafeAreaView>
   );
 }
-function DetailMetric({ label, value }: { label: string; value: string }) {
+function DetailMetric({ label, value, paired = false }: { label: string; value: string; paired?: boolean }) {
   return (
-    <View style={styles.metric}>
+    <View style={[styles.metric, paired && styles.pairedMetric]}>
       <AppText variant="label" color={colors.textMuted}>
         {label}
       </AppText>
@@ -167,6 +195,8 @@ function DetailMetric({ label, value }: { label: string; value: string }) {
   );
 }
 const styles = StyleSheet.create({
+  splits: { gap: 8 },
+  splitRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 6 },
   screen: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',
@@ -199,8 +229,9 @@ const styles = StyleSheet.create({
     letterSpacing: -2,
     fontVariant: ['tabular-nums'],
   },
-  metrics: { flexDirection: 'row', gap: 12 },
-  metric: { flex: 1, gap: 7 },
+  metrics: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  metric: { flexGrow: 1, flexBasis: '26%', gap: 7 },
+  pairedMetric: { flexBasis: '40%' },
   rewards: {
     flexDirection: 'row',
     justifyContent: 'space-between',

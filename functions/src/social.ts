@@ -782,6 +782,36 @@ export const socialAction = onCall(
       }
       const postId = documentId(input.postId);
       const postRef = db().collection('posts').doc(postId);
+      if (input.action === 'reportContent') {
+        if (input.reason !== 'spam' && input.reason !== 'abuse')
+          throw new Error('신고 사유를 확인해 주세요.');
+        const commentId = input.commentId == null ? null : documentId(input.commentId);
+        const report = db().collection('content_reports')
+          .doc(JSON.stringify([uid, postId, commentId]));
+        await db().runTransaction(async tx => {
+          const post = (await tx.get(postRef)).data();
+          if (!post || !(await readable(uid, post, tx)))
+            throw new HttpsError('not-found', '게시물을 볼 수 없어요.');
+          const target = commentId
+            ? (await tx.get(postRef.collection('comments').doc(commentId))).data()
+            : post;
+          if (!target || target.deleted || typeof target.uid !== 'string')
+            throw new HttpsError('not-found', '신고할 내용을 찾을 수 없어요.');
+          if (target.uid === uid) throw new Error('내 글은 신고할 수 없어요.');
+          if ((await tx.get(report)).exists) return;
+          tx.create(report, {
+            reporter_uid: uid,
+            author_uid: target.uid,
+            post_id: postId,
+            comment_id: commentId,
+            reason: input.reason,
+            text: typeof target.text === 'string' ? target.text : '',
+            status: 'pending',
+            created_at: now(),
+          });
+        });
+        return {reported: true};
+      }
       if (input.action === 'hidePost') {
         await userRef
           .collection('hidden_posts')

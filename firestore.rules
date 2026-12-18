@@ -53,7 +53,7 @@ service cloud.firestore {
     }
     function validRun(d,id) {
       return d.keys().hasAll(['run_id','uid','goal_type','goal_value','started_at','ended_at','duration_sec','distance_km','avg_pace_sec','avg_speed_kmh','calories','route','exp_earned','created_at'])
-        && d.keys().hasOnly(['run_id','uid','goal_type','goal_value','started_at','ended_at','duration_sec','distance_km','avg_pace_sec','avg_speed_kmh','avg_heart_rate','calories','route','park_id','course_id','exp_earned','created_at'])
+        && d.keys().hasOnly(['run_id','uid','goal_type','goal_value','started_at','ended_at','duration_sec','distance_km','avg_pace_sec','avg_speed_kmh','avg_heart_rate','avg_cadence_spm','km_splits_sec','calories','route','park_id','course_id','exp_earned','created_at'])
         && d.run_id == id && d.uid == request.auth.uid && d.goal_type in ['free','time','distance','calorie']
         && (d.goal_value == null || (d.goal_value is number && d.goal_value > 0 && d.goal_value <= 100000))
         && d.started_at is timestamp && d.started_at <= request.time && d.ended_at == request.time && d.created_at == request.time
@@ -63,6 +63,8 @@ service cloud.firestore {
         && d.avg_speed_kmh is number && d.avg_speed_kmh >= 0 && d.avg_speed_kmh <= 200
         && d.calories is number && d.calories >= 0 && d.calories <= 100000
         && (d.get('avg_heart_rate',null) == null || (d.avg_heart_rate is number && d.avg_heart_rate >= 20 && d.avg_heart_rate <= 250))
+        && (d.get('avg_cadence_spm',null) == null || (d.avg_cadence_spm is int && d.avg_cadence_spm > 0 && d.avg_cadence_spm <= 300))
+        && (d.get('km_splits_sec',null) == null || (d.km_splits_sec is list && d.km_splits_sec.size() <= 100))
         && validParkSelection(d) && d.route is list && d.route.size() <= 12000 && d.exp_earned == 0;
     }
     function validParkSelection(d) {
