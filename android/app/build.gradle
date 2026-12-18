@@ -76,7 +76,8 @@ def jscFlavor = 'io.github.react-native-community:jsc-android:2026004.+'
 android {
     ndkVersion rootProject.ext.ndkVersion
     buildToolsVersion rootProject.ext.buildToolsVersion
-    compileSdk rootProject.ext.compileSdkVersion
+    // Notification.MetricStyle was added in SDK 37. The app still targets SDK 36.
+    compileSdk 37
 
     namespace "com.dalryo.app"
     defaultConfig {

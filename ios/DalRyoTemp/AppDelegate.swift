@@ -16,6 +16,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    RunLiveActivity.clearAbandoned()
     // GoogleService-Info.plist로 Firebase 초기화 (React Native 시작 전에 호출해야 함)
     FirebaseApp.configure()
     if let firebase = FirebaseApp.app() {

@@ -4,6 +4,7 @@ import type {RunContext, RunSessionSnapshot} from '../types/runSession';
 
 type NativeTracker = {
   current(uid: string): Promise<string | null>;
+  supportsCadence?(): Promise<boolean>;
   start(context: string, countdownMs: number): Promise<string>;
   command(uid: string, startedAt: number, action: string): Promise<string | null>;
 };

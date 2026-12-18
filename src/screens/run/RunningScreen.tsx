@@ -11,7 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { MapPinOff, Pause, Play, Square, Timer, X } from 'lucide-react-native';
+import { Lock, LockOpen, MapPinOff, Pause, Play, Square, Timer, X } from 'lucide-react-native';
 import { CharacterView } from '../../components/character/CharacterView';
 import { SpeechBubble } from '../../components/character/SpeechBubble';
 import { RunningWorld } from '../../components/scene/RunningWorld';
@@ -86,6 +86,7 @@ export function RunningScreen({
   const session = useRunSession({ context, restore });
   const [countdown, setCountdown] = useState(0);
   const [worldHeight, setWorldHeight] = useState(0);
+  const [locked, setLocked] = useState(false);
   const { begin, countdownEndsAt } = session;
 
   useEffect(() => {
@@ -118,6 +119,9 @@ export function RunningScreen({
   }, [countdownEndsAt]);
 
   const paceSec = calculateAveragePace(session.elapsedSec, session.distanceKm);
+  const cadence = session.cadenceSpm && Number.isFinite(session.cadenceSpm) && session.cadenceSpm > 0
+    ? Math.round(session.cadenceSpm)
+    : null;
   const currentPaceSec =
     session.phase === 'running' && session.gpsStatus === 'tracking'
       ? calculateCurrentPace(session.speedKmh)
@@ -157,7 +161,7 @@ export function RunningScreen({
   }, [hasProgress]);
 
   const confirmCancel = useCallback(() => {
-    if (session.busy) return;
+    if (locked || session.busy) return;
     Alert.alert(
       '달리기를 그만둘까요?',
       cancelMessage ?? '지금까지 기록은 저장되지 않아요.',
@@ -172,7 +176,7 @@ export function RunningScreen({
         },
       ],
     );
-  }, [cancelMessage, onCancel, session]);
+  }, [cancelMessage, locked, onCancel, session]);
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
       confirmCancel();
@@ -233,13 +237,19 @@ export function RunningScreen({
           label={getGoalLabel(goalType, goalValue)}
           tone={paused ? 'warm' : 'brand'}
         />
-        <IconButton
-          icon={X}
-          variant="plain"
-          accessibilityLabel="달리기 그만두기"
-          disabled={session.busy}
-          onPress={confirmCancel}
-        />
+        {locked ? (
+          <View style={styles.lockBadge} accessible accessibilityLabel="터치 잠금 중">
+            <Lock size={20} color={colors.primaryInk} />
+          </View>
+        ) : (
+          <IconButton
+            icon={X}
+            variant="plain"
+            accessibilityLabel="달리기 그만두기"
+            disabled={session.busy}
+            onPress={confirmCancel}
+          />
+        )}
       </View>
       <View style={[styles.stats, compact && styles.compactStats]}>
         <View style={styles.cardHeading}>
@@ -293,6 +303,7 @@ export function RunningScreen({
             value={paceSec > 0 ? formatPace(paceSec) : `—`}
             unit="/km"
           />
+          <Stat label="케이던스" value={cadence ? String(cadence) : '—'} unit="spm" />
           <Stat label="칼로리" value={String(session.calories)} unit="kcal" />
         </View>
         {progress !== null && (
@@ -375,7 +386,11 @@ export function RunningScreen({
       )}
       <View style={[styles.controlDock, { paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.dockStatus}>
-          {session.gpsStatus === 'denied' || session.gpsStatus === 'error' ? (
+          {locked ? (
+            <AppText variant="caption" color={colors.textMuted}>
+              터치 잠금 중 · 달리기는 계속 기록돼요
+            </AppText>
+          ) : session.gpsStatus === 'denied' || session.gpsStatus === 'error' ? (
             <>
               <MapPinOff size={14} color={colors.danger} />
               <AppText variant="caption" color={colors.danger}>
@@ -396,7 +411,26 @@ export function RunningScreen({
           )}
         </View>
         <View style={styles.controls}>
-          {paused ? (
+          {locked ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="터치 잠금 해제"
+              accessibilityHint="길게 눌러서 잠금 해제"
+              accessibilityActions={[{ name: 'activate', label: '잠금 해제' }]}
+              onAccessibilityAction={event => {
+                if (event.nativeEvent.actionName === 'activate') setLocked(false);
+              }}
+              onAccessibilityTap={() => setLocked(false)}
+              delayLongPress={800}
+              onLongPress={() => setLocked(false)}
+              style={({ pressed }) => [styles.unlock, pressed && styles.unlockPressed]}
+            >
+              <LockOpen size={20} color={colors.primaryInk} />
+              <AppText variant="subheading" color={colors.primaryInk}>
+                길게 눌러 잠금 해제
+              </AppText>
+            </Pressable>
+          ) : paused ? (
             <>
               <Button
                 icon={Square}
@@ -415,13 +449,25 @@ export function RunningScreen({
               />
             </>
           ) : (
-            <Button
-              icon={Pause}
-              label={session.phase === 'ready' ? '달리기 준비 중' : '일시정지'}
-              disabled={session.phase !== 'running' || session.busy}
-              onPress={session.pause}
-              style={styles.control}
-            />
+            <>
+              <Button
+                icon={Pause}
+                label={session.phase === 'ready' ? '달리기 준비 중' : '일시정지'}
+                disabled={session.phase !== 'running' || session.busy}
+                onPress={session.pause}
+                style={styles.control}
+              />
+              {session.phase === 'running' && (
+                <IconButton
+                  icon={Lock}
+                  accessibilityLabel="터치 잠금"
+                  variant="surface"
+                  size={56}
+                  disabled={session.busy}
+                  onPress={() => setLocked(true)}
+                />
+              )}
+            </>
           )}
         </View>
       </View>
@@ -626,6 +672,12 @@ const styles = StyleSheet.create({
   },
   controls: { flexDirection: 'row', gap: 12 },
   control: { flex: 1 },
+  lockBadge: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  unlock: {
+    flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center',
+    justifyContent: 'center', gap: 8, borderRadius: 14, backgroundColor: colors.primarySoft,
+  },
+  unlockPressed: { backgroundColor: colors.primaryBorder },
   sessionError: { paddingHorizontal: 20, paddingTop: 10 },
   countdownOverlay: {
     ...StyleSheet.absoluteFill,

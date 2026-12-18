@@ -17,6 +17,7 @@ export type RunSessionSnapshot = {
   elapsedMs: number;
   distanceKm: number;
   speedKmh: number;
+  cadenceSpm?: number | null;
   route: GpsPoint[];
   gpsStatus: 'tracking' | 'error' | 'denied';
   interrupted?: boolean;

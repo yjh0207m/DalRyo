@@ -1,5 +1,5 @@
 import React from 'react';
-import { AppState, Platform } from 'react-native';
+import { AppState, NativeModules, Platform } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import Geolocation from '@react-native-community/geolocation';
 import { useRunSession } from '../src/hooks/useRunSession';
@@ -81,6 +81,9 @@ test('iOS uses the live GPS status after a session starts and recovers on an acc
 
 test('iOS watches before the countdown and saves fixes measured after it while in the background', async () => {
   const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+  const originalActivity = NativeModules.RunLiveActivity;
+  const activity = { update: jest.fn(), end: jest.fn() };
+  NativeModules.RunLiveActivity = activity;
   const originalAppState = AppState.currentState;
   AppState.currentState = 'active';
   const startedAt = new Date('2026-12-17T10:00:00Z').getTime();
@@ -100,6 +103,9 @@ test('iOS watches before the countdown and saves fixes measured after it while i
     expect(session.phase).toBe('ready');
     expect(session.countdownEndsAt).toBe(startedAt);
     expect(Geolocation.watchPosition).toHaveBeenCalledTimes(1);
+    expect(activity.update).toHaveBeenCalledWith(
+      context.sessionKey, startedAt - 3000, 0, 0, 0, false,
+    );
 
     AppState.currentState = 'background';
     const [receiveFix] = jest.mocked(Geolocation.watchPosition).mock.calls[0];
@@ -120,6 +126,9 @@ test('iOS watches before the countdown and saves fixes measured after it while i
       expect.objectContaining({ elapsedMs: 8000, distanceKm: expect.closeTo(0.011, 3) }),
       context.uid,
     );
+    expect(activity.update).toHaveBeenLastCalledWith(
+      context.sessionKey, startedAt + 8000, expect.closeTo(0.011, 3), 0, 833, false,
+    );
 
     AppState.currentState = 'active';
     await act(async () => {
@@ -130,10 +139,42 @@ test('iOS watches before the countdown and saves fixes measured after it while i
       ]);
     });
     expect(Geolocation.clearWatch).toHaveBeenCalledWith(1);
+    expect(activity.end).toHaveBeenCalledWith(context.sessionKey);
   } finally {
     await act(() => tree?.unmount());
     jest.useRealTimers();
     AppState.currentState = originalAppState;
+    NativeModules.RunLiveActivity = originalActivity;
+    platform.restore();
+  }
+});
+
+test('iOS displays motion cadence during a run and drops it on pause', async () => {
+  const platform = jest.replaceProperty(Platform, 'OS', 'ios');
+  const original = NativeModules.RunCadence;
+  const pedometer = { start: jest.fn(), stop: jest.fn(), current: jest.fn(async () => 172) };
+  NativeModules.RunCadence = pedometer;
+  jest.useFakeTimers();
+  let session!: ReturnType<typeof useRunSession>;
+  let tree: Renderer.ReactTestRenderer | undefined;
+  function Probe() {
+    session = useRunSession({ context });
+    return null;
+  }
+  try {
+    await act(() => { tree = Renderer.create(<Probe />); });
+    await act(() => session.begin());
+    expect(pedometer.start).toHaveBeenCalledTimes(1);
+    expect(session.cadenceSpm).toBeNull();
+    await act(() => jest.advanceTimersByTimeAsync(1000));
+    expect(session.cadenceSpm).toBe(172);
+    await act(async () => { await session.pause(); });
+    expect(pedometer.stop).toHaveBeenCalledTimes(1);
+    expect(session.cadenceSpm).toBeNull();
+  } finally {
+    await act(() => tree?.unmount());
+    jest.useRealTimers();
+    NativeModules.RunCadence = original;
     platform.restore();
   }
 });

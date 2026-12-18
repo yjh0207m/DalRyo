@@ -7,9 +7,17 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A752BE520000001100000001 /* RunLiveActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = A752BE520000002200000001 /* RunLiveActivity.swift */; };
+		A752BE520000001100000002 /* RunLiveActivityBridge.m in Sources */ = {isa = PBXBuildFile; fileRef = A752BE520000002200000002 /* RunLiveActivityBridge.m */; };
+		A752BE520000001100000003 /* RunActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = A752BE520000002200000003 /* RunActivityAttributes.swift */; };
+		A752BE520000001100000004 /* RunActivityAttributes.swift in Widget Sources */ = {isa = PBXBuildFile; fileRef = A752BE520000002200000003 /* RunActivityAttributes.swift */; };
+		A752BE520000001100000005 /* RunActivityWidget.swift in Sources */ = {isa = PBXBuildFile; fileRef = A752BE520000002200000004 /* RunActivityWidget.swift */; };
+		A752BE520000001100000006 /* DalRyoRunWidget.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = A752BE520000002200000005 /* DalRyoRunWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		0C80B921A6F3F58F76C31292 /* libPods-DalRyoTemp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 5DCACB8F33CDC322A6C60F78 /* libPods-DalRyoTemp.a */; };
 		13B07FBF1A68108700A75B9A /* Images.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 13B07FB51A68108700A75B9A /* Images.xcassets */; };
 		761780ED2CA45674006654EE /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 761780EC2CA45674006654EE /* AppDelegate.swift */; };
+		B5D7AB318CD040728A0FD501 /* RunCadence.m in Sources */ = {isa = PBXBuildFile; fileRef = B5D7AB318CD040728A0FD502 /* RunCadence.m */; };
+		B5D7AB318CD040728A0FD503 /* CoreMotion.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B5D7AB318CD040728A0FD504 /* CoreMotion.framework */; };
 		81AB9BB82411601600AC10FF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */; };
 		DA1F0B022E6A4C1100D41A01 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = DA1F0B012E6A4C1100D41A01 /* GoogleService-Info.plist */; };
 		DA2F0C0022E6A4C1100D41A0 /* Pretendard-Regular.otf in Resources */ = {isa = PBXBuildFile; fileRef = DA2F0C0012E6A4C1100D41A0 /* Pretendard-Regular.otf */; };
@@ -19,7 +27,36 @@
 		DA2F0C0422E6A4C1100D41A0 /* Pretendard-ExtraBold.otf in Resources */ = {isa = PBXBuildFile; fileRef = DA2F0C0412E6A4C1100D41A0 /* Pretendard-ExtraBold.otf */; };
 /* End PBXBuildFile section */
 
+/* Begin PBXContainerItemProxy section */
+		A752BE520000003300000001 = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 83CBB9F71A601CBA00E9B192 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A752BE520000003300000003;
+			remoteInfo = DalRyoRunWidget;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A752BE520000003300000002 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (A752BE520000001100000006 /* DalRyoRunWidget.appex in Embed App Extensions */, );
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
 /* Begin PBXFileReference section */
+		A752BE520000002200000001 /* RunLiveActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DalRyoTemp/RunLiveActivity.swift; sourceTree = "<group>"; };
+		A752BE520000002200000002 /* RunLiveActivityBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = DalRyoTemp/RunLiveActivityBridge.m; sourceTree = "<group>"; };
+		A752BE520000002200000003 /* RunActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunActivityAttributes.swift; sourceTree = "<group>"; };
+		A752BE520000002200000004 /* RunActivityWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunActivityWidget.swift; sourceTree = "<group>"; };
+		A752BE520000002200000005 /* DalRyoRunWidget.appex */ = {isa = PBXFileReference; explicitFileType = wrapper.app-extension; path = DalRyoRunWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A752BE520000002200000006 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A752BE520000002200000007 /* Widget.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Widget.xcconfig; sourceTree = "<group>"; };
 		13B07F961A680F5B00A75B9A /* DalRyoTemp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = DalRyoTemp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		13B07FB51A68108700A75B9A /* Images.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Images.xcassets; path = DalRyoTemp/Images.xcassets; sourceTree = "<group>"; };
 		13B07FB61A68108700A75B9A /* Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = Info.plist; path = DalRyoTemp/Info.plist; sourceTree = "<group>"; };
@@ -28,6 +65,8 @@
 		5709B34CF0A7D63546082F79 /* Pods-DalRyoTemp.release.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-DalRyoTemp.release.xcconfig"; path = "Target Support Files/Pods-DalRyoTemp/Pods-DalRyoTemp.release.xcconfig"; sourceTree = "<group>"; };
 		5DCACB8F33CDC322A6C60F78 /* libPods-DalRyoTemp.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = "libPods-DalRyoTemp.a"; sourceTree = BUILT_PRODUCTS_DIR; };
 		761780EC2CA45674006654EE /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = AppDelegate.swift; path = DalRyoTemp/AppDelegate.swift; sourceTree = "<group>"; };
+		B5D7AB318CD040728A0FD502 /* RunCadence.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; name = RunCadence.m; path = DalRyoTemp/RunCadence.m; sourceTree = "<group>"; };
+		B5D7AB318CD040728A0FD504 /* CoreMotion.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreMotion.framework; path = System/Library/Frameworks/CoreMotion.framework; sourceTree = SDKROOT; };
 		81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = DalRyoTemp/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		DA1F0B012E6A4C1100D41A01 /* GoogleService-Info.plist */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.plist.xml; name = "GoogleService-Info.plist"; path = "DalRyoTemp/GoogleService-Info.plist"; sourceTree = "<group>"; };
 		ED297162215061F000B7C4FE /* JavaScriptCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = JavaScriptCore.framework; path = System/Library/Frameworks/JavaScriptCore.framework; sourceTree = SDKROOT; };
@@ -44,6 +83,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				0C80B921A6F3F58F76C31292 /* libPods-DalRyoTemp.a in Frameworks */,
+				B5D7AB318CD040728A0FD503 /* CoreMotion.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -55,6 +95,9 @@
 			children = (
 				13B07FB51A68108700A75B9A /* Images.xcassets */,
 				761780EC2CA45674006654EE /* AppDelegate.swift */,
+				B5D7AB318CD040728A0FD502 /* RunCadence.m */,
+				A752BE520000002200000001 /* RunLiveActivity.swift */,
+				A752BE520000002200000002 /* RunLiveActivityBridge.m */,
 				13B07FB61A68108700A75B9A /* Info.plist */,
 				81AB9BB72411601600AC10FF /* LaunchScreen.storyboard */,
 				13B07FB81A68108700A75B9A /* PrivacyInfo.xcprivacy */,
@@ -72,6 +115,7 @@
 			isa = PBXGroup;
 			children = (
 				ED297162215061F000B7C4FE /* JavaScriptCore.framework */,
+				B5D7AB318CD040728A0FD504 /* CoreMotion.framework */,
 				5DCACB8F33CDC322A6C60F78 /* libPods-DalRyoTemp.a */,
 			);
 			name = Frameworks;
@@ -88,6 +132,7 @@
 			isa = PBXGroup;
 			children = (
 				13B07FAE1A68108700A75B9A /* DalRyoTemp */,
+				A752BE520000003300000005 /* RunLiveActivity */,
 				832341AE1AAA6A7D00B99B32 /* Libraries */,
 				83CBBA001A601CBA00E9B192 /* Products */,
 				2D16E6871FA4F8E400B85C8A /* Frameworks */,
@@ -102,6 +147,7 @@
 			isa = PBXGroup;
 			children = (
 				13B07F961A680F5B00A75B9A /* DalRyoTemp.app */,
+				A752BE520000002200000005 /* DalRyoRunWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -113,6 +159,17 @@
 				5709B34CF0A7D63546082F79 /* Pods-DalRyoTemp.release.xcconfig */,
 			);
 			path = Pods;
+			sourceTree = "<group>";
+		};
+		A752BE520000003300000005 /* RunLiveActivity */ = {
+			isa = PBXGroup;
+			children = (
+				A752BE520000002200000003 /* RunActivityAttributes.swift */,
+				A752BE520000002200000004 /* RunActivityWidget.swift */,
+				A752BE520000002200000006 /* Info.plist */,
+				A752BE520000002200000007 /* Widget.xcconfig */,
+			);
+			path = RunLiveActivity;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -129,15 +186,28 @@
 				00DD1BFF1BD5951E006B06BC /* Bundle React Native code and images */,
 				00EEFC60759A1932668264C0 /* [CP] Embed Pods Frameworks */,
 				E235C05ADACE081382539298 /* [CP] Copy Pods Resources */,
+				A752BE520000003300000002 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				A752BE520000003300000006 /* PBXTargetDependency */,
 			);
 			name = DalRyoTemp;
 			productName = DalRyoTemp;
 			productReference = 13B07F961A680F5B00A75B9A /* DalRyoTemp.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A752BE520000003300000003 /* DalRyoRunWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A752BE520000003300000007 /* Widget configuration list */;
+			buildPhases = (A752BE520000003300000004 /* Widget Sources */, );
+			buildRules = ();
+			dependencies = ();
+			name = DalRyoRunWidget;
+			productName = DalRyoRunWidget;
+			productReference = A752BE520000002200000005 /* DalRyoRunWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -171,6 +241,7 @@
 			projectRoot = "";
 			targets = (
 				13B07F861A680F5B00A75B9A /* DalRyoTemp */,
+				A752BE520000003300000003 /* DalRyoRunWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -274,12 +345,45 @@
 			buildActionMask = 2147483647;
 			files = (
 				761780ED2CA45674006654EE /* AppDelegate.swift in Sources */,
+				B5D7AB318CD040728A0FD501 /* RunCadence.m in Sources */,
+				A752BE520000001100000001 /* RunLiveActivity.swift in Sources */,
+				A752BE520000001100000002 /* RunLiveActivityBridge.m in Sources */,
+				A752BE520000001100000003 /* RunActivityAttributes.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A752BE520000003300000004 /* Widget Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A752BE520000001100000004 /* RunActivityAttributes.swift in Widget Sources */,
+				A752BE520000001100000005 /* RunActivityWidget.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
 
+/* Begin PBXTargetDependency section */
+		A752BE520000003300000006 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A752BE520000003300000003 /* DalRyoRunWidget */;
+			targetProxy = A752BE520000003300000001;
+		};
+/* End PBXTargetDependency section */
+
 /* Begin XCBuildConfiguration section */
+		A752BE520000003300000008 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A752BE520000002200000007 /* Widget.xcconfig */;
+			buildSettings = {};
+			name = Debug;
+		};
+		A752BE520000003300000009 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A752BE520000002200000007 /* Widget.xcconfig */;
+			buildSettings = {};
+			name = Release;
+		};
 		13B07F941A680F5B00A75B9A /* Debug */ = {
 			isa = XCBuildConfiguration;
 			baseConfigurationReference = 3B4392A12AC88292D35C810B /* Pods-DalRyoTemp.debug.xcconfig */;
@@ -482,6 +586,12 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		A752BE520000003300000007 /* Widget configuration list */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A752BE520000003300000008 /* Debug */, A752BE520000003300000009 /* Release */, );
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		13B07F931A680F5B00A75B9A /* Build configuration list for PBXNativeTarget "DalRyoTemp" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

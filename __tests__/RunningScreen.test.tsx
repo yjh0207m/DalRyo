@@ -13,6 +13,7 @@ const mockSession = {
   error: '',
   busy: false,
   countdownEndsAt: null as number | null,
+  cadenceSpm: null as number | null,
   begin: jest.fn(),
   pause: jest.fn(),
   resume: jest.fn(),
@@ -80,6 +81,7 @@ beforeEach(() => {
     speedKmh: 10,
     gpsStatus: 'tracking',
     countdownEndsAt: null,
+    cadenceSpm: null,
   });
 });
 
@@ -114,9 +116,10 @@ afterEach(async () => {
   await act(() => tree?.unmount());
 });
 
-test('the row presents time, current pace, average pace and calories in order', async () => {
+test('the row presents time, current pace, average pace, cadence and calories in order', async () => {
+  mockSession.cadenceSpm = 167.6;
   await render();
-  const labels = ['시간', '현재 페이스', '평균 페이스', '칼로리'];
+  const labels = ['시간', '현재 페이스', '평균 페이스', '케이던스', '칼로리'];
   expect(
     tree.root
       .findAll(node => labels.includes(node.props.label))
@@ -125,10 +128,30 @@ test('the row presents time, current pace, average pace and calories in order', 
   expect(value('시간')).toBe('10:00');
   expect(value('현재 페이스')).toBe('6\'00"');
   expect(value('평균 페이스')).toBe('5\'00"');
+  expect(value('케이던스')).toBe('168');
   mockSession.speedKmh = 15;
   await act(() => tree.update(screen()));
   expect(value('현재 페이스')).toBe('4\'00"');
   expect(value('평균 페이스')).toBe('5\'00"');
+});
+
+test('touch lock removes manual run controls until the runner holds unlock', async () => {
+  await render();
+  const buttons = (label: string) =>
+    tree.root.findAll(node => node.props.accessibilityLabel === label);
+  const lock = buttons('터치 잠금').find(node => node.props.onPress);
+  await act(() => lock?.props.onPress());
+
+  expect(buttons('달리기 그만두기')).toHaveLength(0);
+  expect(tree.root.findAll(node => node.props.onPress === mockSession.pause)).toHaveLength(0);
+  expect(value('시간')).toBe('10:00');
+  expect(value('케이던스')).toBe('—');
+
+  const unlock = buttons('터치 잠금 해제').find(node => node.props.onLongPress);
+  expect(unlock?.props.delayLongPress).toBe(800);
+  await act(() => unlock?.props.onLongPress());
+  expect(buttons('달리기 그만두기').length).toBeGreaterThan(0);
+  expect(tree.root.findAll(node => node.props.onPress === mockSession.pause).length).toBeGreaterThan(0);
 });
 test.each([
   [6, '10\'00"'],
