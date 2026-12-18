@@ -84,8 +84,8 @@ android {
         applicationId "com.dalryo.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode providers.gradleProperty("dalryoBetaVersionCode").map { it.toInteger() }.getOrElse(1)
+        versionName providers.gradleProperty("dalryoBetaVersionName").getOrElse("1.0")
         // CMake uses an 8.3 alias for clang++.exe on Windows paths with spaces.
         // Preserve C++ driver mode so the generated native modules link libc++.
         if (System.getProperty("os.name").toLowerCase().contains("windows")) {
