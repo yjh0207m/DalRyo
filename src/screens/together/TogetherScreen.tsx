@@ -54,7 +54,7 @@ import {
   formatDuration,
   formatPace,
 } from '../../utils/pace';
-import { togetherColors as colors, fonts, spacing, typography } from '../../theme';
+import { colors, fonts, spacing, themedStyles, statusBarStyle, typography } from '../../theme';
 type Props = {
   user: UserDocument;
   character: CharacterDocument;
@@ -281,7 +281,6 @@ export function TogetherScreen({
       return (
         <CompletedRunScreen
           run={savedRun}
-          together
           before={startSnapshot.current}
           character={character}
           onPosted={onPosted}
@@ -304,10 +303,10 @@ export function TogetherScreen({
       const average = calculateAveragePace(result.durationSec, result.distanceKm);
       return (
         <SafeAreaView style={styles.spectator}>
-          <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
+          <StatusBar barStyle={statusBarStyle()} backgroundColor={colors.background} />
           <View style={styles.spectatorHeader}>
             <IconButton icon={ChevronLeft} variant="plain" accessibilityLabel="뒤로" disabled={busy} onPress={back} />
-            <AppText variant="subheading">같이 달리기</AppText>
+            <AppText variant="heading">같이 달리기</AppText>
           </View>
           <ScrollView contentContainerStyle={styles.spectatorBody}>
             <View style={styles.spectatorSummary}>
@@ -341,8 +340,8 @@ export function TogetherScreen({
                 {friendsRunning ? '친구의 달리기를 보고 있어요' : room ? '같이 달리기가 끝났어요' : '방 상태를 확인하고 있어요'}
               </AppText>
               {!savedRun && <AppText variant="caption" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>}
-              {(savedRun || localRunId) && <Button palette={colors} label="내 기록 보기" onPress={() => setShowRecord(true)} />}
-              {!savedRun && !busy && <Button palette={colors} label={retryLabel} variant="ghost" onPress={() => save(result)} />}
+              {(savedRun || localRunId) && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
+              {!savedRun && !busy && <Button label={retryLabel} variant="ghost" onPress={() => save(result)} />}
             </View>
           </ScrollView>
         </SafeAreaView>
@@ -351,21 +350,21 @@ export function TogetherScreen({
     return (
       <SafeAreaView style={styles.center}>
         <StatusBar
-          barStyle="dark-content"
+          barStyle={statusBarStyle()}
           backgroundColor={colors.background}
         />
         {busy && <ActivityIndicator color={colors.primary} />}
         <AppText variant="subheading">같이 달린 기록 저장</AppText>
         <AppText align="center" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>
-        {!!localRunId && <Button palette={colors} label="내 기록 보기" onPress={() => setShowRecord(true)} />}
+        {!!localRunId && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
         {error && (
           <>
-            <Button palette={colors}
+            <Button
               label={retryLabel}
               disabled={busy}
               onPress={() => save(result)}
             />
-            <Button palette={colors} label="나가기" variant="ghost" onPress={onBack}/>
+            <Button label="나가기" variant="ghost" onPress={onBack}/>
           </>
         )}
       </SafeAreaView>
@@ -402,7 +401,7 @@ export function TogetherScreen({
   const me = visibleMembers.find(member => member.uid === user.uid);
   if (observing && room && me) {
     return <SafeAreaView style={styles.spectator}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
+      <StatusBar barStyle={statusBarStyle()} backgroundColor={colors.background} />
       <View style={styles.spectatorHeader}>
         <IconButton icon={ChevronLeft} variant="plain" accessibilityLabel="뒤로" onPress={() => setObserving(false)} />
         <AppText variant="subheading">{room.title}</AppText>
@@ -435,7 +434,7 @@ export function TogetherScreen({
 
   if (room && waiting && host && !picking) {
     footer = (
-      <Button palette={colors}
+      <Button
         label="함께 달리기 시작"
         icon={Footprints}
         disabled={busy}
@@ -443,10 +442,10 @@ export function TogetherScreen({
       />
     );
   } else if (room?.status === 'running' && me?.state === 'finished') {
-    footer = <Button palette={colors} label="친구 달리기 보기" icon={Footprints} onPress={() => setObserving(true)} />;
+    footer = <Button label="친구 달리기 보기" icon={Footprints} onPress={() => setObserving(true)} />;
   } else if (room?.status === 'running' && me && me.state !== 'finished') {
     footer = (
-      <Button palette={colors}
+      <Button
         label="달리기 참여"
         icon={Footprints}
         disabled={busy}
@@ -470,7 +469,7 @@ export function TogetherScreen({
     );
   } else if (!roomId && status === 'success' && friends.length > 0) {
     footer = (
-      <Button palette={colors}
+      <Button
         label={requestLabel}
         icon={UserPlus}
         disabled={busy || !selected.length || !title.trim() || !validGoal}
@@ -488,7 +487,7 @@ export function TogetherScreen({
 
   return (
     <SafeAreaView style={styles.screen}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
+      <StatusBar barStyle={statusBarStyle()} backgroundColor={colors.surface} />
       <View style={styles.header}>
         <IconButton
           icon={ChevronLeft}
@@ -499,7 +498,7 @@ export function TogetherScreen({
         />
         <View style={styles.grow} />
         {room && (
-          <Button palette={colors}
+          <Button
             label="나가기"
             size="md"
             variant="ghost"
@@ -520,7 +519,7 @@ export function TogetherScreen({
             <View style={styles.hero}>
               <TrackMark />
               <View style={styles.heroTop}>
-                <Badge palette={colors}
+                <Badge
                   label={ROOM_STATUS[room.status]}
                   tone={waiting ? 'warm' : 'onSoft'}
                 />
@@ -531,7 +530,7 @@ export function TogetherScreen({
               <View style={styles.heroBottom}>
                 <View style={styles.metric}>
                   <Flag size={16} color={colors.primaryInk} />
-                  <AppText variant="caption" color={colors.primaryInk}>
+                  <AppText variant="caption" color={colors.textMuted}>
                     목표
                   </AppText>
                   <AppText variant="heading" color={colors.primaryInk}>
@@ -573,7 +572,7 @@ export function TogetherScreen({
             <ActivityIndicator color={colors.primaryAction} />
           )}
           {status === 'error' && (
-            <Button palette={colors}
+            <Button
               label="다시 불러오기"
               variant="secondary"
               size="md"
@@ -671,7 +670,7 @@ export function TogetherScreen({
                       <>
                         <View style={styles.sectionHeading}>
                           <AppText variant="heading">친구 더 부르기</AppText>
-                          <Button palette={colors}
+                          <Button
                             label="취소"
                             size="md"
                             variant="ghost"
@@ -689,7 +688,7 @@ export function TogetherScreen({
                           onChange={setSelected}
                           disabled={busy}
                         />
-                        <Button palette={colors}
+                        <Button
                           label={requestLabel}
                           size="md"
                           icon={UserPlus}
@@ -702,7 +701,7 @@ export function TogetherScreen({
                     ) : (
                       available.length > 0 &&
                       inviteLimit > 0 && (
-                        <Button palette={colors}
+                        <Button
                           label="친구 더 부르기"
                           size="md"
                           icon={UserPlus}
@@ -729,7 +728,7 @@ export function TogetherScreen({
                 <View style={styles.section}>
                   <View style={styles.sectionHeading}>
                     <AppText variant="heading">받은 요청</AppText>
-                    <Badge palette={colors} label={`${invites.length}개`} tone="warm" />
+                    <Badge label={`${invites.length}개`} tone="warm" />
                   </View>
                   {invites.map(invite => (
                     <InviteRow
@@ -969,14 +968,14 @@ function InviteRow({
         detail={`${invite.title} · ${invite.goal_km} km · ${invite.member_count}명 참가`}
       />
       <View style={styles.inviteActions}>
-        <Button palette={colors}
+        <Button
           label="거절"
           size="md"
           variant="ghost"
           disabled={disabled}
           onPress={onDecline}
         />
-        <Button palette={colors}
+        <Button
           label="참가하기"
           size="md"
           variant="secondary"
@@ -1074,7 +1073,7 @@ function FriendPicker({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: colors.surface },
   header: {
     paddingHorizontal: spacing.sm,
@@ -1142,7 +1141,7 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 48,
     marginTop: spacing.xs,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surfaceMuted,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     borderRadius: 12,
@@ -1159,7 +1158,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     minHeight: 48,
     marginTop: spacing.xs,
-    backgroundColor: colors.background,
+    backgroundColor: colors.surfaceMuted,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     borderRadius: 12,
@@ -1261,4 +1260,4 @@ const styles = StyleSheet.create({
     gap: 20,
     justifyContent: 'center',
   },
-});
+}));

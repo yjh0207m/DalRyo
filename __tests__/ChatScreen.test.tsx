@@ -18,6 +18,7 @@ import {
   ChatScreen,
   ConversationView,
 } from '../src/screens/community/ChatScreen';
+import { ReportSheet } from '../src/screens/community/ReportSheet';
 import { socialRequest } from '../src/services/social.service';
 import { ActionSheet, AppText } from '../src/components/ui';
 import type {
@@ -270,7 +271,7 @@ test('the direct conversation menu offers profile and block separately', async (
   expect(sheet.props.visible).toBe(true);
   expect(
     sheet.props.items.map((item: { label: string }) => item.label),
-  ).toEqual(['상대 프로필 보기', '이 방 알림 끄기', '대화 차단']);
+  ).toEqual(['상대 프로필 보기', '이 방 알림 끄기', '신고', '대화 차단']);
   await act(() => sheet.props.items[0].onPress());
   expect(onProfile).toHaveBeenCalledWith('peer');
 });
@@ -324,8 +325,65 @@ test('group messages show the correct authors and the menu shows participants an
     '참여자 3명 보기',
     '채팅방 이름 변경',
     '이 방 알림 끄기',
+    '신고',
     '채팅방 나가기',
   ]);
+});
+
+test('reporting a direct conversation sends the room and the peer', async () => {
+  await render();
+  const report = tree.root
+    .findByType(ActionSheet)
+    .props.items.find((item: { label: string }) => item.label === '신고');
+  await act(() => report.onPress());
+  const sheet = tree.root.findByType(ReportSheet);
+  expect(sheet.props.target).toEqual({ type: 'chat', id: 'room', uid: 'peer' });
+  (socialRequest as jest.Mock).mockClear();
+  await act(async () => {
+    sheet.props.onSubmit('abuse', ' 욕설을 했어요 ');
+  });
+  expect(socialRequest).toHaveBeenCalledWith('report', {
+    targetType: 'chat',
+    targetId: 'room',
+    uid: 'peer',
+    reason: 'abuse',
+    detail: '욕설을 했어요',
+  });
+});
+
+test('a conversation with a runner who left cannot send and hides profile and block', async () => {
+  const onProfile = jest.fn();
+  await act(() => {
+    tree = Renderer.create(
+      <ConversationView id="room" onBack={jest.fn()} onProfile={onProfile} />,
+    );
+  });
+  await type('초안');
+  await act(() =>
+    mockRoomNext({
+      ...room,
+      deleted_members: ['peer'],
+      profiles: {
+        ...room.profiles,
+        peer: { display_name: '탈퇴한 러너', profile_image: null },
+      },
+    }),
+  );
+  expect(sendButton().props.disabled).toBe(true);
+  const texts = tree.root
+    .findAll(node => String(node.type) === 'Text')
+    .map(node => node.props.children);
+  expect(texts).toEqual(
+    expect.arrayContaining([
+      '탈퇴한 러너',
+      '탈퇴한 러너와의 대화예요. 메시지를 보낼 수 없어요.',
+    ]),
+  );
+  expect(
+    tree.root
+      .findByType(ActionSheet)
+      .props.items.map((item: { label: string }) => item.label),
+  ).toEqual(['이 방 알림 끄기', '신고']);
 });
 
 test('the notification setting follows this member and updates only this room', async () => {
@@ -1003,16 +1061,24 @@ describe('the back button of the messages list', () => {
     expect(backs().length).toBeGreaterThan(0);
   });
 
-  test('can be left out, and the title then lines up with the content', async () => {
+  test('can be left out, and the list then uses the same header as the feed and explore', async () => {
     await act(async () => {
       tree = Renderer.create(<ChatScreen hideBack onBack={jest.fn()} />);
     });
     expect(backs()).toHaveLength(0);
+    // 피드·탐색처럼 영문 작은 제목을 쓰고, 화면 읽기 프로그램에는 한글 이름으로 읽힌다
+    const title = tree.root.find(
+      node =>
+        String(node.type) === 'Text' && node.props.children === 'MESSAGES',
+    );
+    expect(title.props.accessibilityRole).toBe('header');
+    expect(title.props.accessibilityLabel).toBe('메시지');
+    // 본문과 같은 좌우 여백에 둔다
     expect(
       tree.root.findAll(
         node =>
           typeof node.type === 'string' &&
-          StyleSheet.flatten(node.props.style)?.paddingLeft === 20,
+          StyleSheet.flatten(node.props.style)?.paddingHorizontal === 20,
       ).length,
     ).toBeGreaterThan(0);
   });
@@ -1049,5 +1115,147 @@ describe('the back button of the messages list', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('a run of messages from the same person', () => {
+  const start = new Date(2026, 10, 11, 12, 0).getTime();
+  const run = [
+    { ...one, id: 'p1', text: '첫 줄', createdAt: start },
+    { ...one, id: 'p2', text: '가운데 줄', createdAt: start + 1000 },
+    { ...one, id: 'p3', text: '마지막 줄', createdAt: start + 2000 },
+    {
+      ...one,
+      id: 'm1',
+      sender_uid: 'me',
+      text: '내 답장',
+      createdAt: start + 3000,
+    },
+  ];
+  const marked = (prefix: string) => [
+    ...new Set(
+      tree.root
+        .findAll(node => String(node.props.testID ?? '').startsWith(prefix))
+        .map(node => node.props.testID as string),
+    ),
+  ];
+  const bubble = (text: string) => {
+    const label = tree.root
+      .findAllByType(AppText)
+      .find(node => node.props.selectable && node.props.children === text)!;
+    return StyleSheet.flatten(label.parent!.props.style);
+  };
+
+  test('shows the photo once, beside the last bubble, and no name in a one-to-one chat', async () => {
+    await render();
+    await act(() => mockMessageNext({ items: run, cursor: null, more: false }));
+    // 처음부터 있던 메시지(one)는 다른 분에 보낸 따로 된 묶음이다
+    expect(marked('message-avatar-')).toEqual([
+      'message-avatar-one',
+      'message-avatar-p3',
+    ]);
+    expect(marked('message-sender-')).toEqual([]);
+  });
+
+  test('in a group chat the name sits above the first bubble and the photo beside the last', async () => {
+    await render();
+    await act(() => {
+      mockRoomNext({
+        ...room,
+        kind: 'group',
+        members: ['me', 'peer', 'other'],
+      });
+      mockMessageNext({
+        items: [
+          ...run.slice(0, 2),
+          {
+            ...one,
+            id: 'o1',
+            sender_uid: 'other',
+            text: '다른 사람',
+            createdAt: start + 1500,
+          },
+        ],
+        cursor: null,
+        more: false,
+      });
+    });
+    expect(marked('message-sender-')).toEqual([
+      'message-sender-one',
+      'message-sender-p1',
+      'message-sender-o1',
+    ]);
+    expect(marked('message-avatar-')).toEqual([
+      'message-avatar-one',
+      'message-avatar-p2',
+      'message-avatar-o1',
+    ]);
+  });
+
+  test("tapping the other person's photo opens their profile", async () => {
+    const onProfile = jest.fn();
+    const avatar = (id: string) =>
+      tree.root.find(
+        node =>
+          typeof node.type === 'function' &&
+          node.type.name === 'Pressable' &&
+          node.props.testID === `message-avatar-${id}`,
+      );
+    await act(async () => {
+      tree = Renderer.create(
+        <ConversationView id="room" onBack={jest.fn()} onProfile={onProfile} />,
+      );
+    });
+    await act(() => mockMessageNext({ items: run, cursor: null, more: false }));
+    expect(avatar('p3').props.accessibilityLabel).toBe('친구 프로필');
+    await act(() => avatar('p3').props.onPress());
+    expect(onProfile).toHaveBeenCalledWith('peer');
+    // 그룹 채팅에서는 그 말풍선을 보낸 사람의 프로필로 간다
+    await act(() => {
+      mockRoomNext({
+        ...room,
+        kind: 'group',
+        members: ['me', 'peer', 'other'],
+        profiles: {
+          ...room.profiles,
+          other: { display_name: '다른 러너', profile_image: null },
+        },
+      });
+      mockMessageNext({
+        items: [
+          {
+            ...one,
+            id: 'o1',
+            sender_uid: 'other',
+            text: '다른 사람',
+            createdAt: start,
+          },
+        ],
+        cursor: null,
+        more: false,
+      });
+    });
+    expect(avatar('o1').props.accessibilityLabel).toBe('다른 러너 프로필');
+    await act(() => avatar('o1').props.onPress());
+    expect(onProfile).toHaveBeenLastCalledWith('other');
+  });
+
+  test('bubbles in a run only narrow the corners where they join', async () => {
+    await render();
+    await act(() => mockMessageNext({ items: run, cursor: null, more: false }));
+    expect(bubble('첫 줄')).toMatchObject({
+      borderRadius: 20,
+      borderBottomLeftRadius: 6,
+    });
+    expect(bubble('첫 줄').borderTopLeftRadius).toBeUndefined();
+    expect(bubble('가운데 줄')).toMatchObject({
+      borderTopLeftRadius: 6,
+      borderBottomLeftRadius: 6,
+    });
+    expect(bubble('마지막 줄')).toMatchObject({ borderTopLeftRadius: 6 });
+    expect(bubble('마지막 줄').borderBottomLeftRadius).toBeUndefined();
+    // 혼자 보낸 메시지는 네 모서리가 모두 둥글다
+    expect(bubble('내 답장').borderBottomRightRadius).toBeUndefined();
+    expect(bubble('내 답장').borderTopRightRadius).toBeUndefined();
   });
 });

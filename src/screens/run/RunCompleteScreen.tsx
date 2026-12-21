@@ -18,7 +18,7 @@ import { useCountUp } from '../../components/celebrate/useCountUp';
 import { RouteMap } from '../../components/maps/RouteMap';
 import { MeadowScene } from '../../components/scene/MeadowScene';
 import { AppText, Button, IconButton, ProgressBar } from '../../components/ui';
-import { colors, fonts, radius, spacing, togetherColors, typography } from '../../theme';
+import { colors, fonts, radius, spacing, typography, themedStyles, statusBarStyle } from '../../theme';
 import type {
   CharacterStage,
   CharacterType,
@@ -52,7 +52,6 @@ type Props = {
   totalKmBefore?: number;
   // 돌 변신 상태에서 달렸으면 해동 연출
   wasFrozen?: boolean;
-  together?: boolean;
   // 카메라 필터(F-CAM-01) 구현 전에는 넘기지 않으면 버튼이 숨겨진다
   onTakePhoto?: () => void;
   onViewRecord: () => void;
@@ -64,7 +63,6 @@ const MEADOW_HEIGHT = 220;
 
 export function RunCompleteScreen({
   distanceKm,
-  together = false,
   growthDistanceKm = distanceKm,
   durationSec,
   avgPaceSec,
@@ -81,7 +79,6 @@ export function RunCompleteScreen({
   onViewRecord,
   onClose,
 }: Props) {
-  const palette = together ? togetherColors : colors;
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const t = useDialect();
@@ -109,7 +106,7 @@ export function RunCompleteScreen({
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" backgroundColor={palette.background} />
+      <StatusBar barStyle={statusBarStyle()} backgroundColor={colors.background} />
       <View style={styles.header}>
         <AppText variant="subheading">
           {revealed ? '달리기 완료' : '달리기 결과'}
@@ -130,7 +127,7 @@ export function RunCompleteScreen({
       >
         {revealed && (
           <View style={styles.resultSummary}>
-            <DistanceResult distanceKm={distanceKm} accent={palette.primaryInk} />
+            <DistanceResult distanceKm={distanceKm} accent={colors.primaryInk} />
             <View style={styles.statsRow}>
               <Stat label="시간" value={formatDuration(durationSec)} unit="분:초" />
               <Stat
@@ -171,9 +168,9 @@ export function RunCompleteScreen({
               stageAfter={stageAfterRun}
               totalKmBefore={totalKmBefore}
               title={mode === 'complete' ? '오늘의 성장' : title}
-              accent={palette.primaryInk}
-              trackColor={together ? togetherColors.progressTrack : colors.primaryBorder}
-              progressColor={palette.primary}
+              accent={colors.primaryInk}
+              trackColor={colors.progressTrack}
+              progressColor={colors.primary}
             />
           )}
         </View>
@@ -193,14 +190,12 @@ export function RunCompleteScreen({
         >
           <Button
             label="기록 보기"
-            palette={together ? togetherColors : undefined}
             icon={CalendarDays}
             onPress={onViewRecord}
           />
           {onTakePhoto && (
             <Button
               label="달료랑 사진 찍기"
-              palette={together ? togetherColors : undefined}
               icon={Camera}
               variant="ghost"
               size="md"
@@ -423,7 +418,7 @@ function Stat({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: { flex: 1, backgroundColor: colors.surface },
   header: {
     minHeight: 48,
@@ -485,4 +480,4 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
   },
-});
+}));

@@ -4,6 +4,7 @@ import Renderer, { act } from 'react-test-renderer';
 import { RecordScreen } from '../src/screens/run/RecordScreen';
 import type { RunDocument } from '../src/types/run.types';
 import type { PendingRun } from '../src/services/runOutbox.service';
+import { summaryNumber } from '../src/theme';
 const mockDetail = jest.fn();
 let mockStatus = 'success';
 const now = new Date();
@@ -165,4 +166,99 @@ test('the record detail slides in over the list instead of replacing it, and goi
   const before = mockDetail.mock.calls.length;
   await act(async () => {});
   expect(mockDetail.mock.calls.length).toBe(before);
+});
+test('the monthly total is a full-width band, not a boxed card', async () => {
+  await render();
+  const hero = tree.root.findByProps({ testID: 'record-month-hero' });
+  const style = StyleSheet.flatten(hero.props.style);
+  expect(style.marginHorizontal).toBe(-20);
+  expect(style.paddingHorizontal).toBe(20);
+  expect(style.borderRadius ?? 0).toBe(0);
+});
+test('the journal runs use the full screen width and are split by thin lines', async () => {
+  await render();
+  const list = tree.root.findByProps({ testID: 'record-journal-list' });
+  // 본문 좌우 여백(20)을 상쇄해 화면 양끝까지 닿는다
+  expect(StyleSheet.flatten(list.props.style).marginHorizontal).toBe(-20);
+  for (const entry of entries()) {
+    const card = entry.findAll(
+      node =>
+        node.type === MockView &&
+        StyleSheet.flatten(node.props.style)?.borderBottomWidth !== undefined,
+    )[0];
+    expect(card).toBeDefined();
+    const style = StyleSheet.flatten(card.props.style);
+    // 상자(테두리·둥근 모서리) 대신 아래 가는 선, 글자는 본문 선(20)에 맞춘다
+    expect(style.borderWidth).toBeUndefined();
+    expect(style.borderRadius).toBe(0);
+    expect(style.borderBottomWidth).toBe(StyleSheet.hairlineWidth);
+    expect(style.paddingHorizontal).toBe(20);
+  }
+});
+test('the monthly total band keeps its own height and only gets roomier padding', async () => {
+  await render();
+  const hero = tree.root.findByProps({ testID: 'record-month-hero' });
+  const style = StyleSheet.flatten(hero.props.style);
+  expect(style.minHeight).toBeUndefined();
+  expect(style.paddingVertical).toBe(28);
+});
+test('the monthly distance number uses the shared summary number (summaryNumber, 1.11)', async () => {
+  await render();
+  const hero = tree.root.findByProps({ testID: 'record-month-hero' });
+  const stretched = hero
+    .findAllByType(Text)
+    .map(node => StyleSheet.flatten(node.props.style))
+    .filter(style => style.transform);
+  expect(stretched).toHaveLength(1);
+  expect(stretched[0].transform).toEqual([{ scaleY: summaryNumber.stretch }]);
+  expect(stretched[0].fontSize).toBe(summaryNumber.fontSize);
+});
+test('the count next to the monthly list just says how many runs, like "2회"', async () => {
+  await render();
+  const all = tree.root
+    .findAllByType(Text)
+    .map(node => ([] as unknown[]).concat(node.props.children).join(''));
+  expect(all).toContain('이번 달 모아보기');
+  expect(all).toContain('2회');
+  expect(all.join('|')).not.toContain('회 달리기');
+});
+
+describe('a month without runs', () => {
+  const saved = [...mockRuns];
+  beforeEach(() => {
+    mockRuns.splice(0);
+  });
+  afterEach(() => {
+    mockRuns.push(...saved);
+  });
+  const startButtons = () =>
+    tree.root.findAll(
+      node =>
+        typeof node.type === 'function' &&
+        node.type.name === 'Button' &&
+        node.props.label === '달리기 시작',
+    );
+
+  test('this month offers to start a run, a past month does not', async () => {
+    const onStartRun = jest.fn();
+    await act(async () => {
+      tree = Renderer.create(
+        <RecordScreen
+          onNotificationPress={jest.fn()}
+          onSettingsPress={jest.fn()}
+          onStartRun={onStartRun}
+        />,
+      );
+    });
+    expect(startButtons()).toHaveLength(1);
+    await act(async () => startButtons()[0].props.onPress());
+    expect(onStartRun).toHaveBeenCalledTimes(1);
+    const previous = tree.root.find(
+      node =>
+        typeof node.props.onPress === 'function' &&
+        node.props.accessibilityLabel === '이전 달',
+    );
+    await act(async () => previous.props.onPress());
+    expect(startButtons()).toHaveLength(0);
+  });
 });

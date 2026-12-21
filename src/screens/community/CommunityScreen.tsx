@@ -13,6 +13,7 @@ import {
   Share,
   StatusBar,
   StyleSheet,
+  Switch,
   TextInput,
   View,
 } from 'react-native';
@@ -30,14 +31,17 @@ import {
   EyeOff,
   Flag,
   Footprints as FootprintsIcon,
+  ImagePlus,
   MapPin,
   MessageCircle,
   MessageSquare,
   Pencil,
+  Plus,
   Search,
   Share2,
   Trash2,
   Trophy,
+  UserPlus,
   UserRound,
   Users,
   X,
@@ -50,9 +54,12 @@ import {
   AppText,
   Button,
   Card,
+  Chip,
   FullPhoto,
   IconButton,
+  PhotoSourceSheet,
   ScreenHeader,
+  SectionHeader,
 } from '../../components/ui';
 import { SCREEN_HEADER_HEIGHT } from '../../components/ui/ScreenHeader';
 import { RunningShoeIcon } from '../../components/ui/RunningShoeIcon';
@@ -60,6 +67,9 @@ import { SlideScreen } from '../../navigation/slide';
 import { ChatScreen } from './ChatScreen';
 import { CommentsSheet } from './CommentsSheet';
 import { RunnerStatsCard } from './RunnerStatsCard';
+import { RunPickerSheet, runDay, runTime } from './RunPickerSheet';
+import { RunnerTagSheet } from './RunnerTagSheet';
+import { ReportSheet, sendReport } from './ReportSheet';
 import { ConnectionsScreen, type ConnectionKind } from './ConnectionsScreen';
 import { CommunitySubNav, ROW_HEIGHT, type SubNavKey } from './CommunitySubNav';
 import { hasUnread, watchConversations } from '../../services/chat.service';
@@ -67,16 +77,31 @@ import {
   TAB_BAR_BODY_HEIGHT,
   tabBarBottom,
 } from '../../navigation/BottomTabBar';
-import { colors, fonts, radius, spacing } from '../../theme';
-import { POST_AUDIENCE as VISIBILITY, PostVisibilityPicker } from '../../components/ui/PostVisibilityPicker';
-import { reportContent } from './reportContent';
+import {
+  colors,
+  fonts,
+  radius,
+  spacing,
+  themedStyles,
+  statusBarStyle,
+  typography,
+  switchColors,
+} from '../../theme';
+import { POST_AUDIENCE as VISIBILITY } from '../../components/ui/PostVisibilityPicker';
 import { useHiddenContent } from '../../hooks/useHiddenContent';
 import { useServerFeed } from '../../hooks/useServerFeed';
 import { usePostAuthor } from '../../hooks/usePostAuthor';
 import { choosePhoto, uploadPhoto } from '../../services/media.service';
 import { runInBackground } from '../../services/backgroundTask.service';
-import { fetchRecentRuns } from '../../services/run.service';
+import { fetchRunDistrict } from '../../services/runLocation.service';
 import {
+  buildPostText,
+  MAX_CONTENT_LENGTH,
+  MAX_TAG_INPUT_LENGTH,
+} from '../../utils/shareCard';
+import { isDetailedRegion } from '../../utils/regions';
+import {
+  myRegion,
   myUid,
   newSocialId,
   savedPosts,
@@ -84,6 +109,7 @@ import {
   socialRequest,
   watchPost,
   watchPostFlags,
+  type Friend,
   type PublicProfile,
   type SocialPost,
   type RunSummary,
@@ -124,7 +150,6 @@ type Route =
   | { page: 'rankings' }
   | { page: 'saved' }
   | { page: 'chat'; peer?: string; roomId?: string };
-const WRITE_SIZE = 52;
 
 export function CommunityScreen(props: Props) {
   const [comments, setComments] = useState<{
@@ -173,12 +198,8 @@ function CommunityContent(
   // 서브 네비게이션이 고르는 커뮤니티 안의 큰 화면. 하단 바 두 개는 그대로 두고 이 영역만 바뀐다
   const [section, setSection] = useState<SubNavKey>('feed');
   const [chatDetail, setChatDetail] = useState(false);
-  // 서브 네비게이션의 펼침 정도. 글쓰기 버튼이 같은 값으로 움직여서 메뉴와 동시에 비켜 준다
+  // 서브 네비게이션의 펼침 정도(서브 네비게이션이 쓴다)
   const subNavProgress = useRef(new Animated.Value(0)).current;
-  const writeLift = subNavProgress.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0, -(ROW_HEIGHT + 12)],
-  });
   const [stack, setStack] = useState<Route[]>(() =>
     props.initialRoute
       ? [{ page: 'feed' }, props.initialRoute]
@@ -207,6 +228,8 @@ function CommunityContent(
   const showPost = (id: string) => push({ page: 'post', id });
   const showProfile = (uid: string) => push({ page: 'profile', uid });
   const showComments = (id: string) => props.onComments(id, showProfile);
+  // 글쓰기는 피드·탐색·내 프로필 머리글의 + 버튼으로 연다
+  const writePost = () => push({ page: 'compose' });
   const changed = () => {
     feed.refresh();
   };
@@ -302,6 +325,7 @@ function CommunityContent(
           onConnections={kind =>
             push({ page: 'connections', uid: route.uid, kind })
           }
+          onProfile={showProfile}
         />
       );
     if (route.page === 'search' || route.page === 'rankings')
@@ -335,6 +359,7 @@ function CommunityContent(
           bottomInset={sectionReserve}
           onBack={leaveSection}
           onSearch={() => push({ page: 'search' })}
+          onWrite={writePost}
           onOpen={showPost}
           onComments={showComments}
           onProfile={showProfile}
@@ -359,6 +384,7 @@ function CommunityContent(
           key="me"
           uid={myUid()}
           hideBack
+          onWrite={writePost}
           bottomInset={sectionReserve}
           onBack={leaveSection}
           onPost={showPost}
@@ -371,6 +397,7 @@ function CommunityContent(
           onConnections={kind =>
             push({ page: 'connections', uid: myUid(), kind })
           }
+          onProfile={showProfile}
         />
       );
     return null;
@@ -391,32 +418,33 @@ function CommunityContent(
             hasUnread={props.hasUnread}
             onNotificationPress={props.onNotificationPress}
             onSettingsPress={props.onSettingsPress}
+            onCreatePress={writePost}
           />
         }
       >
         <View style={styles.discoveryRow}>
+          {/* 옅은 색 버튼. 같이 달리기는 브랜드 파랑, 러너 랭킹은 트로피에 맞춘 골드. 두 버튼은 폭을 반씩 나눈다 */}
           {props.onTogetherPress && (
-            <Pressable
-              accessibilityRole="button"
+            <Button
+              label="같이 달리기"
               accessibilityLabel="같이 달리기"
-              onPress={() => props.onTogetherPress?.()}
+              icon={Users}
+              size="md"
+              variant="soft"
               style={styles.discovery}
-            >
-              <Users size={15} color={colors.primaryInk} />
-              <AppText variant="label" color={colors.primaryInk}>
-                같이 달리기
-              </AppText>
-            </Pressable>
+              onPress={() => props.onTogetherPress?.()}
+            />
           )}
-          <Pressable
-            accessibilityRole="button"
+          <Button
+            label="러너 랭킹"
             accessibilityLabel="러너 랭킹"
-            onPress={() => push({ page: 'rankings' })}
+            icon={Trophy}
+            size="md"
+            variant="soft"
+            tone="accent"
             style={styles.discovery}
-          >
-            <Trophy size={15} color={colors.textMuted} />
-            <AppText variant="label">러너 랭킹</AppText>
-          </Pressable>
+            onPress={() => push({ page: 'rankings' })}
+          />
         </View>
         {feed.status === 'loading' ? (
           <Loading />
@@ -426,6 +454,7 @@ function CommunityContent(
           <Empty
             title="아직 게시물이 없어요"
             detail="러너를 팔로우하거나, 오늘의 달리기를 기록과 함께 나눠 보세요."
+            action={{ label: '글쓰기', onPress: writePost }}
           />
         ) : (
           feedPosts.map(post => (
@@ -434,7 +463,7 @@ function CommunityContent(
               post={post}
               onComments={() => showComments(post.post_id)}
               onOpen={() => showPost(post.post_id)}
-              onProfile={() => showProfile(post.uid)}
+              onProfile={showProfile}
               onEdit={() => editPost(post)}
             />
           ))
@@ -475,26 +504,6 @@ function CommunityContent(
         >
           {sectionPage()}
         </View>
-      )}
-      {chrome && section !== 'messages' && (
-        <Animated.View
-          testID="community-write-dock"
-          pointerEvents="box-none"
-          style={[
-            styles.writeFab,
-            { bottom: subNavBottom + (ROW_HEIGHT - WRITE_SIZE) / 2 },
-            { transform: [{ translateY: writeLift }] },
-          ]}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="글쓰기"
-            onPress={() => push({ page: 'compose' })}
-            style={styles.writeButton}
-          >
-            <Pencil size={22} color={colors.textOnPrimary} />
-          </Pressable>
-        </Animated.View>
       )}
       {chrome && (
         <CommunitySubNav
@@ -605,6 +614,9 @@ function FeedScroll({
             refreshing={refreshing}
             onRefresh={onRefresh}
             tintColor={colors.primary}
+            // Android 당겨서 새로고침 동그라미. 다크 모드에서도 흰 원이 튀지 않게 띄운 면 색을 쓴다
+            colors={[colors.primary]}
+            progressBackgroundColor={colors.surfaceRaised}
           />
         }
       >
@@ -659,7 +671,7 @@ function Page({
   }, [onBack]);
   return (
     <SafeAreaView testID={testID} style={styles.screen} edges={['top']}>
-      <StatusBar barStyle="dark-content" />
+      <StatusBar barStyle={statusBarStyle()} />
       {onBack && !hideHeader && (
         <View style={[styles.header, hideBack && styles.headerNoBack]}>
           {!hideBack && (
@@ -671,8 +683,7 @@ function Page({
             />
           )}
           <AppText
-            variant={hideBack ? 'label' : 'subheading'}
-            color={hideBack ? colors.textMuted : colors.text}
+            variant="heading"
             accessibilityRole="header"
             accessibilityLabel={headerText || title}
             numberOfLines={1}
@@ -710,13 +721,30 @@ function Avatar({ uri, size = 44 }: { uri: string | null; size?: number }) {
 function Loading() {
   return <ActivityIndicator style={styles.loading} color={colors.primary} />;
 }
-function Empty({ title, detail }: { title: string; detail: string }) {
+// 빈 화면. action이 있으면 바로 할 수 있는 일을 버튼으로 둔다
+function Empty({
+  title,
+  detail,
+  action,
+}: {
+  title: string;
+  detail: string;
+  action?: { label: string; onPress: () => void };
+}) {
   return (
     <Card style={styles.empty}>
       <AppText variant="subheading">{title}</AppText>
       <AppText color={colors.textMuted} align="center">
         {detail}
       </AppText>
+      {action && (
+        <Button
+          label={action.label}
+          variant="secondary"
+          size="md"
+          onPress={action.onPress}
+        />
+      )}
     </Card>
   );
 }
@@ -754,7 +782,8 @@ export function PostCard({
   post: SocialPost;
   onOpen: () => void;
   onComments: () => void;
-  onProfile: () => void;
+  // 글쓴이나 함께 달린 사람의 프로필을 연다
+  onProfile: (uid: string) => void;
   onEdit?: () => void;
   // 삭제·보지 않음·차단으로 이 글이 사라졌을 때
   onDeleted?: () => void;
@@ -766,6 +795,8 @@ export function PostCard({
   const [gone, setGone] = useState(false);
   // null은 메뉴를 연 적이 없다는 뜻이다. 그때까지는 시트를 만들지 않는다
   const [menuOpen, setMenuOpen] = useState<boolean | null>(null);
+  // 신고 시트
+  const [reportOpen, setReportOpen] = useState(false);
   useEffect(() => setPost(initialPost), [initialPost]);
   // 피드는 요청해서 받는 목록이라, 응원·댓글 수와 수정·삭제는 글마다 직접 지켜본다.
   // 상세 화면은 부모가 이미 지켜보고 있다
@@ -781,6 +812,10 @@ export function PostCard({
     );
   }, [initialPost.post_id, detail]);
   const [flags, setFlags] = useState({ liked: false, saved: false });
+  // 응원을 누르면 서버 숫자가 오기 전에 아이콘 옆 숫자부터 바꾼다. 서버 숫자가 바뀌면 그 값을 따른다
+  const [likeDelta, setLikeDelta] = useState(0);
+  useEffect(() => setLikeDelta(0), [post.like_count]);
+  const likeCount = Math.max(0, post.like_count + likeDelta);
   const author = usePostAuthor(post.uid, post);
   const authorName = author?.display_name ?? post.author_name;
   const authorImage = author ? author.profile_image : post.author_image;
@@ -800,6 +835,8 @@ export function PostCard({
     inFlight.current[kind] = true;
     // 서버 응답을 기다리지 않고 바로 반영하고, 실패하면 되돌린다
     setFlags(old => ({ ...old, [key]: active }));
+    const step = kind === 'like' ? (active ? 1 : -1) : 0;
+    setLikeDelta(old => old + step);
     runInBackground({
       label: '',
       failureLabel:
@@ -816,6 +853,7 @@ export function PostCard({
       onFailure: () => {
         inFlight.current[kind] = false;
         setFlags(old => ({ ...old, [key]: !active }));
+        setLikeDelta(old => old - step);
       },
     });
   };
@@ -844,7 +882,20 @@ export function PostCard({
       message: `달료 · ${authorName}\n${post.text}${
         post.run_id ? `\n${post.distance_km?.toFixed(2)}km` : ''
       }`,
-    }).catch(errorAlert);
+    })
+      .then(result => {
+        // 공유 창을 닫기만 했을 때는 세지 않는다. 숫자는 서버가 올린 뒤 글을 지켜보는 쪽에서 바뀐다
+        if (result.action !== Share.sharedAction) return;
+        runInBackground({
+          label: '',
+          failureLabel: '공유 수를 반영하지 못했어요',
+          silent: true,
+          retryable: false,
+          describeError: socialError,
+          task: () => socialRequest('share', { postId: post.post_id }),
+        });
+      })
+      .catch(errorAlert);
   const hide = () => {
     setGone(true);
     onDeleted?.();
@@ -906,7 +957,12 @@ export function PostCard({
       ]
     : [
         { label: '이 게시물 보지 않음', icon: EyeOff, onPress: hide },
-        { label: '게시물 신고', icon: Flag, onPress: () => reportContent(post.post_id) },
+        {
+          label: '신고',
+          accessibilityLabel: '게시물 신고',
+          icon: Flag,
+          onPress: () => setReportOpen(true),
+        },
         {
           label: `${authorName} 차단`,
           icon: Ban,
@@ -928,6 +984,9 @@ export function PostCard({
     .filter(Boolean)
     .join(' · ');
   const hasMedia = !!post.image_url || !!post.run_id;
+  // 사진·기록 아래에 붙는 본문. 글만 있는 예전 글은 본문이 위쪽 큰 칸에 나온다
+  const hasCaption = hasMedia && !!post.text;
+  const withRunners = post.with_runners ?? [];
   return (
     <View
       testID={`community-post-${post.post_id}`}
@@ -937,7 +996,7 @@ export function PostCard({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={`${authorName} 프로필`}
-          onPress={onProfile}
+          onPress={() => onProfile(post.uid)}
           style={styles.author}
         >
           <Avatar uri={authorImage} size={36} />
@@ -974,6 +1033,28 @@ export function PostCard({
             items={menuItems}
           />
         )}
+        {reportOpen && (
+          <ReportSheet
+            target={{ type: 'post', id: post.post_id }}
+            note="신고한 게시물은 더 이상 보이지 않아요."
+            onClose={() => setReportOpen(false)}
+            onSubmit={(reason, detailText) => {
+              // 신고와 함께 내 피드에서 숨긴다
+              setGone(true);
+              onDeleted?.();
+              sendReport(
+                { type: 'post', id: post.post_id },
+                reason,
+                detailText,
+                {
+                  successLabel: '신고했어요. 이 게시물은 더 이상 보이지 않아요',
+                  also: () =>
+                    socialRequest('hidePost', { postId: post.post_id }),
+                },
+              );
+            }}
+          />
+        )}
       </View>
       <Pressable
         accessibilityRole={detail ? undefined : 'button'}
@@ -987,7 +1068,7 @@ export function PostCard({
           <View style={styles.runTile}>
             <View style={styles.runTileTop}>
               <Footprints size={20} color={colors.primaryInk} />
-              <AppText variant="label" color={colors.primaryInk}>
+              <AppText variant="label" color={colors.textMuted}>
                 공유한 러닝 기록
               </AppText>
             </View>
@@ -1005,7 +1086,7 @@ export function PostCard({
             </View>
             <View style={styles.runTileStats}>
               {!!post.avg_pace_sec && (
-                <AppText variant="subheading" color={colors.primaryInk}>
+                <AppText variant="subheading" color={colors.text}>
                   {formatPace(post.avg_pace_sec)} /km
                 </AppText>
               )}
@@ -1037,35 +1118,47 @@ export function PostCard({
           </View>
         )}
       </Pressable>
+      {/* 응원·댓글·공유 수는 각 아이콘 오른쪽에 둔다. 0이면 숫자를 감춘다 */}
       <View style={styles.postActions}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="응원"
           accessibilityState={{ selected: flags.liked }}
+          accessibilityValue={countValue(likeCount)}
           onPress={() => toggle('like')}
-          style={styles.socialIcon}
+          style={styles.socialAction}
         >
           <RunningShoeIcon
             size={28}
             color={flags.liked ? colors.primary : colors.text}
             active={flags.liked}
           />
+          <SocialCount testID="post-like-count" value={likeCount} />
         </Pressable>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="댓글 보기"
+          accessibilityValue={countValue(post.comment_count)}
           onPress={onComments}
-          style={styles.socialIcon}
+          style={styles.socialAction}
         >
           <MessageCircle size={25} color={colors.text} strokeWidth={1.8} />
+          <SocialCount testID="post-comment-count" value={post.comment_count} />
         </Pressable>
         {post.visibility === 'public' && (
-          <IconButton
-            icon={Share2}
-            variant="plain"
+          <Pressable
+            accessibilityRole="button"
             accessibilityLabel="게시물 공유"
+            accessibilityValue={countValue(post.share_count ?? 0)}
             onPress={sharePost}
-          />
+            style={styles.socialAction}
+          >
+            <Share2 size={24} color={colors.text} strokeWidth={1.8} />
+            <SocialCount
+              testID="post-share-count"
+              value={post.share_count ?? 0}
+            />
+          </Pressable>
         )}
         <View style={styles.grow} />
         <Pressable
@@ -1083,47 +1176,81 @@ export function PostCard({
           />
         </Pressable>
       </View>
-      {((hasMedia && !!post.text) ||
-        post.like_count > 0 ||
-        post.comment_count > 0) && (
+      {(hasCaption || withRunners.length > 0) && (
         <View style={styles.postCaption}>
-          {hasMedia && !!post.text && (
+          {hasCaption && (
             <Pressable
+              testID="post-caption"
               accessibilityRole={detail ? undefined : 'button'}
               disabled={detail}
               onPress={onOpen}
             >
+              {/* 본문 앞에 글쓴이 닉네임을 굵게 붙인다. 닉네임을 누르면 프로필로 간다 */}
               <AppText
                 style={styles.captionText}
                 numberOfLines={detail ? undefined : 3}
                 selectable={detail}
               >
-                {post.text}
+                <AppText
+                  style={[styles.captionText, styles.captionAuthor]}
+                  onPress={() => onProfile(post.uid)}
+                >
+                  {authorName}
+                </AppText>
+                {` ${post.text}`}
               </AppText>
             </Pressable>
           )}
-          {(post.like_count > 0 || post.comment_count > 0) && (
-            <View style={styles.postCounts}>
-              {post.like_count > 0 && (
-                <AppText variant="label">{`응원 ${post.like_count}개`}</AppText>
-              )}
-              {post.comment_count > 0 && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="댓글 모두 보기"
-                  onPress={onComments}
-                >
-                  <AppText variant="caption" color={colors.textMuted}>
-                    {`댓글 ${post.comment_count}개 모두 보기`}
-                  </AppText>
-                </Pressable>
-              )}
+          {withRunners.length > 0 && (
+            <View testID="post-with-runners" style={styles.withRunners}>
+              <Users size={15} color={colors.textMuted} />
+              <AppText
+                variant="caption"
+                color={colors.textMuted}
+                style={styles.grow}
+              >
+                {withRunners.map((runner, index) => (
+                  <React.Fragment key={runner.uid}>
+                    {index > 0 && ', '}
+                    <AppText
+                      variant="caption"
+                      accessibilityRole="link"
+                      accessibilityLabel={`${runner.display_name} 프로필`}
+                      style={styles.withRunnerName}
+                      onPress={() => onProfile(runner.uid)}
+                    >
+                      {runner.display_name}
+                    </AppText>
+                  </React.Fragment>
+                ))}
+                님과 함께 달렸어요
+              </AppText>
             </View>
           )}
         </View>
       )}
     </View>
   );
+}
+
+// 아이콘 옆 숫자. 0이면 숫자 없이 아이콘만 남긴다
+function SocialCount({ value, testID }: { value: number; testID: string }) {
+  if (value <= 0) return null;
+  return (
+    <AppText testID={testID} variant="subheading" style={styles.socialCount}>
+      {compactCount(value)}
+    </AppText>
+  );
+}
+// 1만이 넘으면 "1.2만"처럼 줄인다
+export function compactCount(value: number) {
+  if (value < 10_000) return value.toLocaleString('ko-KR');
+  const man = Math.floor(value / 1_000) / 10;
+  return `${man % 1 === 0 ? man.toFixed(0) : man.toFixed(1)}만`;
+}
+// 화면 읽기에서 아이콘 이름 뒤에 읽을 숫자
+function countValue(value: number) {
+  return value > 0 ? { text: `${value}개` } : undefined;
 }
 
 export function Composer({
@@ -1138,46 +1265,59 @@ export function Composer({
   onPosted?: () => void;
   onSaved: (visibility: SocialPost['visibility']) => void;
 }) {
+  // 새 글은 "내용"만, 고치는 글은 본문 전체(태그·위치 줄 포함)를 담는다
   const [body, setBody] = useState(post?.text ?? '');
+  const [tags, setTags] = useState('');
   const [visibility, setVisibility] = useState<SocialPost['visibility']>(
     post?.visibility ?? 'public',
   );
+  // 새 글에는 사진이나 달리기 기록 중 하나가 꼭 있어야 한다
   const [photo, setPhoto] = useState<Asset | null>(null);
-  const [runs, setRuns] = useState<RunDocument[]>([]);
-  const [runsStatus, setRunsStatus] = useState<'loading' | 'success' | 'error'>(
-    'loading',
-  );
-  const [runId, setRunId] = useState<string | null>(post?.run_id ?? null);
+  const [run, setRun] = useState<RunDocument | null>(null);
+  const [withRunners, setWithRunners] = useState<Friend[]>([]);
+  const [shareLocation, setShareLocation] = useState(false);
+  const [location, setLocation] = useState<string | null>(null);
+  const [locationLoading, setLocationLoading] = useState(!post);
+  // 프로필 지역이 시·도뿐이라(예전 값) 위치로 쓰지 못할 때 안내한다
+  const [regionTooBroad, setRegionTooBroad] = useState(false);
+  const [sheet, setSheet] = useState<'photo' | 'run' | 'runners' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [postId] = useState(() => post?.post_id ?? newSocialId());
-  const mounted = useRef(true);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-    },
-    [],
-  );
-  const loadRuns = useCallback(() => {
-    setRunsStatus('loading');
-    fetchRecentRuns()
-      .then(items => {
-        if (mounted.current) {
-          setRuns(items);
-          setRunsStatus('success');
-        }
-      })
-      .catch(() => {
-        if (mounted.current) setRunsStatus('error');
-      });
-  }, []);
+  // 공개할 위치: 첨부한 달리기의 출발 지점(광역시는 구·군, 도는 시·군). 알 수 없으면 프로필에 적어 둔 지역.
+  // 프로필 지역이 "경기"처럼 시·도뿐이면 너무 넓어서 쓰지 않는다
   useEffect(() => {
-    if (!post) loadRuns();
-  }, [post, loadRuns]);
-  const dirty =
-    body !== (post?.text ?? '') ||
-    visibility !== (post?.visibility ?? 'public') ||
-    !!photo ||
-    runId !== (post?.run_id ?? null);
+    if (post) return undefined;
+    let active = true;
+    setLocationLoading(true);
+    const resolve = async () => {
+      const district = run ? await fetchRunDistrict(run) : null;
+      if (district) return { label: district, tooBroad: false };
+      const region = await myRegion().catch(() => null);
+      return isDetailedRegion(region)
+        ? { label: region, tooBroad: false }
+        : { label: null, tooBroad: !!region };
+    };
+    resolve()
+      .catch(() => ({ label: null, tooBroad: false }))
+      .then(({ label, tooBroad }) => {
+        if (!active) return;
+        setLocation(label);
+        setRegionTooBroad(tooBroad);
+        setLocationLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [post, run]);
+  const dirty = post
+    ? body !== post.text || visibility !== post.visibility
+    : !!body.trim() ||
+      !!tags.trim() ||
+      visibility !== 'public' ||
+      !!photo ||
+      !!run ||
+      withRunners.length > 0 ||
+      shareLocation;
   const leave = () => {
     if (!dirty) {
       onBack();
@@ -1188,21 +1328,46 @@ export function Composer({
       { text: '나가기', style: 'destructive', onPress: onBack },
     ]);
   };
+  // 사진과 달리기 기록은 둘 중 하나만 붙인다
   const selectPhoto = async (camera: boolean) => {
     try {
       const selected = await choosePhoto(camera);
-      if (selected) setPhoto(selected);
+      if (selected) {
+        setPhoto(selected);
+        setRun(null);
+        setError(null);
+      }
     } catch (failure) {
       setError(socialError(failure));
     }
   };
+  const pickRun = (picked: RunDocument) => {
+    setRun(picked);
+    setPhoto(null);
+    setError(null);
+  };
+  const detach = () => {
+    setPhoto(null);
+    setRun(null);
+  };
   const submit = () => {
-    if (!body.trim() && !photo && !runId && !post?.image_url) {
+    if (post) {
+      if (!body.trim() && !post.image_url && !post.run_id) {
+        setError('내용을 입력해 주세요.');
+        return;
+      }
+    } else if (!body.trim() && !photo && !run) {
       setError('내용이나 사진, 달리기 기록을 추가해 주세요.');
       return;
     }
     setError(null);
-    const text = body.trim();
+    const text = post
+      ? body.trim()
+      : buildPostText({
+          content: body,
+          tags,
+          location: shareLocation ? location : null,
+        });
     // 사진 업로드와 저장은 서버가 하는 일이라 기다리지 않고 피드로 돌아간다. 진행과 실패는 작은 팝업으로 알린다
     runInBackground({
       label: post ? '게시물 수정 중' : '게시물 올리는 중',
@@ -1225,105 +1390,343 @@ export function Composer({
           text,
           visibility,
           imageUrl: uploaded?.url ?? null,
-          runId,
+          runId: run?.run_id ?? null,
+          withUids: withRunners.map(runner => runner.uid),
         });
       },
     });
     onSaved(visibility);
   };
+  const visibilityChoices = (
+    <View style={styles.choices} accessibilityRole="radiogroup">
+      {(
+        Object.entries(VISIBILITY) as Array<[SocialPost['visibility'], string]>
+      ).map(([value, label]) => (
+        <Chip
+          key={value}
+          label={label}
+          selected={visibility === value}
+          grow
+          onPress={() => setVisibility(value)}
+        />
+      ))}
+    </View>
+  );
+  if (post)
+    return (
+      <Page title="게시물 수정" onBack={leave}>
+        <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={styles.content}
+        >
+          <Field
+            accessibilityLabel="게시물 내용"
+            placeholder="오늘 달리기는 어땠나요? #오운완"
+            value={body}
+            onChangeText={setBody}
+            multiline
+            maxLength={2000}
+            style={styles.composer}
+          />
+          <AppText variant="label" color={colors.textSubtle} align="right">
+            {body.length}/2000
+          </AppText>
+          {!!post.image_url && (
+            <FullPhoto uri={post.image_url} style={styles.postImage} />
+          )}
+          <AppText variant="subheading">공개 범위</AppText>
+          {visibilityChoices}
+          {error && (
+            <AppText color={colors.danger} accessibilityRole="alert">
+              {error}
+            </AppText>
+          )}
+          <Button label="수정 저장" onPress={submit} />
+        </ScrollView>
+      </Page>
+    );
+  const attached = !!photo || !!run;
+  const canPost = !!body.trim() || attached;
   return (
-    <Page title={post ? '게시물 수정' : '오늘의 달리기'} onBack={leave}>
+    <Page title="오늘의 달리기" onBack={leave}>
       <ScrollView
         keyboardShouldPersistTaps="handled"
-        contentContainerStyle={styles.content}
+        contentContainerStyle={styles.composeContent}
       >
-        <Field
-          accessibilityLabel="게시물 내용"
-          placeholder="오늘 달리기는 어땠나요? #오운완"
-          value={body}
-          onChangeText={setBody}
-          multiline
-          maxLength={2000}
-          style={styles.composer}
-        />
-        <AppText variant="label" color={colors.textSubtle} align="right">
-          {body.length}/2000
-        </AppText>
-        {(photo?.uri || post?.image_url) && (
-          <FullPhoto
-            uri={photo?.uri ?? post!.image_url!}
-            style={styles.postImage}
-          />
-        )}
-        {!post && (
-          <>
-            <View style={styles.tabs}>
-              <Button
-                label="사진 선택"
-                size="md"
-                variant="secondary"
-                onPress={() => selectPhoto(false)}
-                style={styles.grow}
+        {/* 사진이나 달리기 기록 중 하나를 첨부할 수 있다 */}
+        <ComposeSection
+          title="사진 또는 달리기 기록"
+          hint={attached ? undefined : '텍스트만으로도 올릴 수 있어요.'}
+        >
+          {photo ? (
+            <>
+              <FullPhoto uri={photo.uri!} style={styles.attachedPhoto} />
+              <AttachmentActions
+                changeLabel="다른 사진"
+                onChange={() => setSheet('photo')}
+                onRemove={detach}
               />
-              <Button
-                label="사진 촬영"
-                size="md"
-                variant="secondary"
-                onPress={() => selectPhoto(true)}
-                style={styles.grow}
+            </>
+          ) : run ? (
+            <>
+              <AttachedRun run={run} />
+              <AttachmentActions
+                changeLabel="다른 기록"
+                onChange={() => setSheet('run')}
+                onRemove={detach}
               />
-              {photo && (
-                <IconButton
-                  icon={X}
-                  accessibilityLabel="첨부 사진 제거"
-                  onPress={() => setPhoto(null)}
-                />
-              )}
+            </>
+          ) : (
+            <View style={styles.attachChoices}>
+              <AttachChoice
+                icon={ImagePlus}
+                title="사진 첨부"
+                detail="앨범이나 카메라"
+                onPress={() => setSheet('photo')}
+              />
+              <AttachChoice
+                icon={Footprints}
+                title="달리기 기록 첨부"
+                detail="캘린더에서 고르기"
+                onPress={() => setSheet('run')}
+              />
             </View>
-            <AppText variant="subheading">달리기 기록 첨부</AppText>
-            {runsStatus === 'loading' ? (
-              <Loading />
-            ) : runsStatus === 'error' ? (
-              <Failure retry={loadRuns} />
-            ) : runs.length === 0 ? (
-              <AppText color={colors.textMuted}>
-                저장한 달리기 기록이 없어요.
+          )}
+        </ComposeSection>
+        {/* 2. 내용과 태그는 따로 쓴다. 올릴 때 본문 아래에 태그 줄로 붙는다 */}
+        <ComposeSection title="내용">
+          <Field
+            accessibilityLabel="게시물 내용"
+            placeholder="오늘 달리기는 어땠나요?"
+            value={body}
+            onChangeText={setBody}
+            multiline
+            maxLength={MAX_CONTENT_LENGTH}
+            style={styles.composer}
+          />
+          <AppText variant="label" color={colors.textSubtle} align="right">
+            {body.length}/{MAX_CONTENT_LENGTH}
+          </AppText>
+        </ComposeSection>
+        <ComposeSection title="태그">
+          <Field
+            accessibilityLabel="태그"
+            placeholder="#오운완 #달료런"
+            value={tags}
+            onChangeText={setTags}
+            autoCapitalize="none"
+            maxLength={MAX_TAG_INPUT_LENGTH}
+          />
+        </ComposeSection>
+        {/* 3. 공개 범위와 위치 공유 */}
+        <ComposeSection title="공개 범위">
+          {visibilityChoices}
+          <View style={styles.toggleRow}>
+            <View style={styles.grow}>
+              <AppText variant="body">위치 공유</AppText>
+              <AppText
+                variant="caption"
+                color={colors.textMuted}
+                numberOfLines={2}
+              >
+                {locationLoading
+                  ? '위치를 확인하는 중이에요'
+                  : location
+                  ? location
+                  : regionTooBroad
+                  ? '설정 > 내 지역을 시·구까지 고르면 공유할 수 있어요'
+                  : '공유할 위치 정보가 없어요'}
               </AppText>
-            ) : (
-              runs.map(run => (
+            </View>
+            <Switch
+              accessibilityLabel="위치 공유"
+              value={shareLocation && !!location}
+              disabled={!location}
+              onValueChange={setShareLocation}
+              {...switchColors(shareLocation && !!location)}
+            />
+          </View>
+        </ComposeSection>
+        {/* 4. 함께 달린 사람 */}
+        <ComposeSection title="함께 달린 사람">
+          <View style={styles.runnerChips}>
+            {withRunners.map(runner => (
+              <View key={runner.uid} style={styles.runnerChip}>
+                <AppText variant="label" color={colors.primaryInk}>
+                  {runner.display_name}
+                </AppText>
                 <Pressable
-                  key={run.run_id}
-                  accessibilityRole="radio"
-                  accessibilityState={{
-                    selected: runId === run.run_id,
-                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${runner.display_name} 태그 빼기`}
+                  hitSlop={8}
                   onPress={() =>
-                    setRunId(old => (old === run.run_id ? null : run.run_id))
+                    setWithRunners(old =>
+                      old.filter(item => item.uid !== runner.uid),
+                    )
                   }
-                  style={[
-                    styles.runChoice,
-                    runId === run.run_id && styles.selectedTab,
-                  ]}
                 >
-                  <AppText>
-                    {run.distance_km.toFixed(2)}km ·{' '}
-                    {formatDuration(run.duration_sec)}
-                  </AppText>
+                  <X size={14} color={colors.primaryInk} />
                 </Pressable>
-              ))
-            )}
-          </>
-        )}
-        <AppText variant="subheading">공개 범위</AppText>
-        <PostVisibilityPicker value={visibility} onChange={setVisibility} />
+              </View>
+            ))}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="함께 달린 사람 태그"
+              onPress={() => setSheet('runners')}
+              style={({ pressed }) => [
+                styles.addRunner,
+                pressed && styles.pressedChoice,
+              ]}
+            >
+              <UserPlus size={15} color={colors.textMuted} />
+              <AppText variant="label" color={colors.textMuted}>
+                {withRunners.length > 0 ? '더 태그하기' : '친구 태그하기'}
+              </AppText>
+            </Pressable>
+          </View>
+        </ComposeSection>
         {error && (
           <AppText color={colors.danger} accessibilityRole="alert">
             {error}
           </AppText>
         )}
-        <Button label={post ? '수정 저장' : '게시물 올리기'} onPress={submit} />
+        <Button label="게시물 올리기" disabled={!canPost} onPress={submit} />
       </ScrollView>
+      <PhotoSourceSheet
+        visible={sheet === 'photo'}
+        onClose={() => setSheet(null)}
+        onCamera={() => selectPhoto(true)}
+        onAlbum={() => selectPhoto(false)}
+      />
+      {sheet === 'run' && (
+        <RunPickerSheet
+          selectedId={run?.run_id}
+          onPick={pickRun}
+          onClose={() => setSheet(null)}
+        />
+      )}
+      {sheet === 'runners' && (
+        <RunnerTagSheet
+          selected={withRunners}
+          onDone={setWithRunners}
+          onClose={() => setSheet(null)}
+        />
+      )}
     </Page>
+  );
+}
+function ComposeSection({
+  title,
+  hint,
+  children,
+}: {
+  title: string;
+  hint?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <View style={styles.composeSection}>
+      <View style={styles.composeHeading}>
+        <AppText variant="subheading" accessibilityRole="header">
+          {title}
+        </AppText>
+        {hint && (
+          <AppText variant="caption" color={colors.textMuted}>
+            {hint}
+          </AppText>
+        )}
+      </View>
+      {children}
+    </View>
+  );
+}
+function AttachChoice({
+  icon: Icon,
+  title,
+  detail,
+  onPress,
+}: {
+  icon: typeof Footprints;
+  title: string;
+  detail: string;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.attachChoice,
+        pressed && styles.pressedChoice,
+      ]}
+    >
+      <View style={styles.attachIcon}>
+        <Icon size={24} color={colors.primaryInk} />
+      </View>
+      <AppText variant="subheading">{title}</AppText>
+      <AppText variant="caption" color={colors.textMuted}>
+        {detail}
+      </AppText>
+    </Pressable>
+  );
+}
+function AttachmentActions({
+  changeLabel,
+  onChange,
+  onRemove,
+}: {
+  changeLabel: string;
+  onChange: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <View style={styles.attachmentActions}>
+      <Button
+        label={changeLabel}
+        size="md"
+        variant="secondary"
+        onPress={onChange}
+        style={styles.grow}
+      />
+      <Button
+        label="첨부 빼기"
+        size="md"
+        variant="ghost"
+        onPress={onRemove}
+        style={styles.grow}
+      />
+    </View>
+  );
+}
+// 첨부한 달리기 기록 미리보기. 피드에서는 같은 기록이 "공유한 러닝 기록" 칸으로 보인다
+function AttachedRun({ run }: { run: RunDocument }) {
+  return (
+    <View testID="composer-attached-run" style={styles.composerRun}>
+      <View style={styles.runTileTop}>
+        <Footprints size={18} color={colors.primaryInk} />
+        <AppText variant="label" color={colors.textMuted}>
+          {`${runDay(run)} · ${runTime(run)}`}
+        </AppText>
+      </View>
+      <View style={styles.runTileDistance}>
+        <AppText style={styles.attachedRunNumber}>
+          {run.distance_km.toFixed(2)}
+        </AppText>
+        <AppText variant="subheading" color={colors.primaryInk}>
+          km
+        </AppText>
+      </View>
+      <AppText variant="caption" color={colors.textMuted}>
+        {[
+          formatDuration(run.duration_sec),
+          run.avg_pace_sec > 0 ? `${formatPace(run.avg_pace_sec)} /km` : '',
+          `${run.calories} kcal`,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </AppText>
+    </View>
   );
 }
 
@@ -1376,7 +1779,7 @@ function PostDetail({
             detail
             onOpen={() => {}}
             onComments={onComments}
-            onProfile={() => onProfile(post.uid)}
+            onProfile={onProfile}
             onEdit={() => onEdit(post)}
             onDeleted={onDeleted}
           />
@@ -1392,6 +1795,7 @@ function ExplorePage({
   bottomInset,
   onBack,
   onSearch,
+  onWrite,
   onOpen,
   onComments,
   onProfile,
@@ -1400,6 +1804,7 @@ function ExplorePage({
   bottomInset: number;
   onBack: () => void;
   onSearch: () => void;
+  onWrite: () => void;
   onOpen: (id: string) => void;
   onComments: (id: string) => void;
   onProfile: (uid: string) => void;
@@ -1414,21 +1819,18 @@ function ExplorePage({
         refreshing={feed.status === 'loading'}
         onRefresh={feed.refresh}
         header={
-          <View style={styles.exploreHeader}>
-            <AppText
-              variant="label"
-              color={colors.textMuted}
-              accessibilityRole="header"
-              accessibilityLabel="탐색"
-            >
-              EXPLORE
-            </AppText>
+          <SectionHeader label="EXPLORE" accessibilityLabel="탐색">
             <IconButton
               icon={Search}
               accessibilityLabel="러너 검색"
               onPress={onSearch}
             />
-          </View>
+            <IconButton
+              icon={Plus}
+              accessibilityLabel="글쓰기"
+              onPress={onWrite}
+            />
+          </SectionHeader>
         }
       >
         {feed.status === 'loading' ? (
@@ -1447,7 +1849,7 @@ function ExplorePage({
               post={post}
               onComments={() => onComments(post.post_id)}
               onOpen={() => onOpen(post.post_id)}
-              onProfile={() => onProfile(post.uid)}
+              onProfile={onProfile}
             />
           ))
         )}
@@ -1620,6 +2022,8 @@ export function ProfilePage({
   onComments,
   onMessage,
   onConnections,
+  onProfile,
+  onWrite,
 }: {
   uid: string;
   // 화면 아래에 떠 있는 바에 끝이 가려지지 않도록 비워 둘 높이
@@ -1637,12 +2041,17 @@ export function ProfilePage({
   onMessage: (uid: string) => void;
   onComments: (id: string) => void;
   onConnections?: (kind: ConnectionKind) => void;
+  // 게시물에 함께 달린 사람으로 태그된 다른 러너의 프로필을 연다
+  onProfile?: (uid: string) => void;
+  // 있으면 머리글에 글쓰기(+) 버튼을 둔다(서브 네비게이션의 내 프로필)
+  onWrite?: () => void;
 }) {
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [runner, setRunner] = useState<RunnerProfile | null>(null);
   const [postView, setPostView] = useState<'list' | 'grid'>('list');
   const [runsOpen, setRunsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState<boolean | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
   const [following, setFollowing] = useState(false);
   const [friend, setFriend] = useState(false);
   const [posts, setPosts] = useState<SocialPost[]>([]);
@@ -1760,6 +2169,12 @@ export function ProfilePage({
     });
   };
   const state = (on?: boolean) => (on === false ? '꺼짐' : '켜짐');
+  const reportItem: ActionSheetItem = {
+    label: '신고',
+    accessibilityLabel: '러너 신고',
+    icon: Flag,
+    onPress: () => setReportOpen(true),
+  };
   const menuItems: ActionSheetItem[] = mine
     ? [
         ...(onSettings
@@ -1786,8 +2201,9 @@ export function ProfilePage({
         },
       ]
     : blocked
-    ? [{ label: '차단 해제', icon: Ban, onPress: unblock }]
+    ? [{ label: '차단 해제', icon: Ban, onPress: unblock }, reportItem]
     : [
+        reportItem,
         {
           label: `${profile?.display_name ?? '러너'} 차단`,
           icon: Ban,
@@ -1800,7 +2216,16 @@ export function ProfilePage({
       title="러너 프로필"
       hideBack={hideBack}
       testID={hideBack ? 'section-profile' : undefined}
-      // 맨 위에는 아이디를 보여 준다. 아이디가 없는 기존 사용자는 닉네임을 보여 준다
+      headerRight={
+        onWrite && (
+          <IconButton
+            icon={Plus}
+            accessibilityLabel="글쓰기"
+            onPress={onWrite}
+          />
+        )
+      }
+      // 내 프로필과 다른 러너의 프로필 모두 맨 위에 아이디를 보여 준다. 아이디가 없는 기존 사용자는 닉네임을 보여 준다
       headerText={
         profile
           ? profile.user_id
@@ -1825,7 +2250,11 @@ export function ProfilePage({
         ) : (
           profile && (
             <>
-              <Card tone="flat" padded={false} style={styles.runnerHero}>
+              <Card
+                tone="flat"
+                padded={false}
+                style={[styles.runnerHero, mine && styles.runnerHeroMine]}
+              >
                 <View style={styles.runnerIdentity}>
                   <Avatar uri={profile.profile_image} size={80} />
                   <View style={styles.runnerIdentityText}>
@@ -1927,12 +2356,15 @@ export function ProfilePage({
                 )}
               </Card>
               {!blocked && runner && (
-                <RunnerStatsCard
-                  runner={runner}
-                  runsOpen={runsOpen}
-                  onToggleRuns={setRunsOpen}
-                  onOpenRuns={onRuns}
-                />
+                // 캐릭터 구역은 홈처럼 화면 양끝까지 채운다
+                <View testID="profile-stats-bleed" style={styles.profileBleed}>
+                  <RunnerStatsCard
+                    runner={runner}
+                    runsOpen={runsOpen}
+                    onToggleRuns={setRunsOpen}
+                    onOpenRuns={onRuns}
+                  />
+                </View>
               )}
               {!blocked && (
                 <View style={styles.profileSectionHeader}>
@@ -1950,7 +2382,11 @@ export function ProfilePage({
                   detail="볼 수 있는 최근 게시물이 없습니다."
                 />
               ) : postView === 'grid' ? (
-                <View testID="profile-posts-grid" style={styles.profileGrid}>
+                // 최근 게시물도 화면 양끝까지. 두 칸 사이만 가늘게 띄운다
+                <View
+                  testID="profile-posts-grid"
+                  style={[styles.profileBleed, styles.profileGrid]}
+                >
                   {posts.map(post => (
                     <Pressable
                       key={post.post_id}
@@ -1990,16 +2426,22 @@ export function ProfilePage({
                   ))}
                 </View>
               ) : (
-                posts.map(post => (
-                  <PostCard
-                    key={post.post_id}
-                    post={post}
-                    onComments={() => onComments(post.post_id)}
-                    onOpen={() => onPost(post.post_id)}
-                    onProfile={() => {}}
-                    onEdit={onEdit && (() => onEdit(post))}
-                  />
-                ))
+                // 목록 보기는 피드와 같은 모양으로 화면 양끝까지 쓴다
+                <View testID="profile-posts-list" style={styles.profileBleed}>
+                  {posts.map(post => (
+                    <PostCard
+                      key={post.post_id}
+                      post={post}
+                      onComments={() => onComments(post.post_id)}
+                      onOpen={() => onPost(post.post_id)}
+                      // 지금 보고 있는 프로필의 주인은 다시 열지 않는다
+                      onProfile={other => {
+                        if (other !== uid) onProfile?.(other);
+                      }}
+                      onEdit={onEdit && (() => onEdit(post))}
+                    />
+                  ))}
+                </View>
               )}
             </>
           )
@@ -2010,6 +2452,20 @@ export function ProfilePage({
           visible={menuOpen}
           onClose={() => setMenuOpen(false)}
           items={menuItems}
+        />
+      )}
+      {reportOpen && (
+        <ReportSheet
+          target={{ type: 'user', id: uid }}
+          note={
+            blocked
+              ? undefined
+              : '이 러너가 보이지 않게 하려면 차단도 해 주세요.'
+          }
+          onClose={() => setReportOpen(false)}
+          onSubmit={(reason, detail) =>
+            sendReport({ type: 'user', id: uid }, reason, detail)
+          }
         />
       )}
     </Page>
@@ -2171,7 +2627,7 @@ function SavedPage({
               post={post}
               onComments={() => onComments(post.post_id)}
               onOpen={() => onPost(post.post_id)}
-              onProfile={() => onProfile(post.uid)}
+              onProfile={onProfile}
               onEdit={() => onEdit(post)}
             />
           ))
@@ -2181,18 +2637,21 @@ function SavedPage({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   // 아래쪽 여백은 위보다 좁게 둔다. 세 칸 줄이 카드 바닥에서 떠 보이지 않게 한다
   runnerHero: { gap: spacing.md, paddingBottom: spacing.md },
+  // 내 프로필은 숫자 줄 아래에 버튼이 없어, 아래 캐릭터 구역과의 간격만 남긴다
+  runnerHeroMine: { paddingBottom: 0 },
   runnerIdentity: { flexDirection: 'row', alignItems: 'center', gap: 16 },
   runnerIdentityText: { flex: 1, gap: 4 },
   runnerLine: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   // 오른쪽 위 구석에 붙이되 눌리는 영역은 그대로 둔다
   runnerMenu: { alignSelf: 'flex-start', marginTop: -8, marginRight: -10 },
   // 같은 폭과 여백으로 숫자와 라벨을 정렬한다.
+  // 위아래 여백을 같게 두어 다른 러너의 프로필에서 숫자 줄이 아래 버튼에 붙어 보이지 않게 한다
   runnerCounts: {
     flexDirection: 'row',
-    paddingTop: spacing.md,
+    paddingVertical: 6,
   },
   runnerCount: {
     flex: 1,
@@ -2221,14 +2680,17 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   // 두 칸을 양 끝에 붙여 위 구역들과 좌우 끝을 맞춘다
+  // 본문 좌우 여백(spacing.xl)을 상쇄해 화면 양끝까지 닿게 한다
+  profileBleed: { marginHorizontal: -spacing.xl },
   profileGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    rowGap: 10,
+    rowGap: spacing.lg,
   },
+  // 두 칸 사이는 2px 정도만 남긴다
   profilePostTile: {
-    width: '48%',
+    width: '49.7%',
     overflow: 'hidden',
   },
   // 오운완 카드(4:5)의 위아래 글자가 잘리지 않는 규격. 다른 비율의 사진은 잘릴 수 있다
@@ -2241,9 +2703,13 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: colors.primarySoft,
   },
-  profilePostCaption: { padding: 10, gap: 6 },
-  // 카드와 카드, 카드와 "최근 게시물" 머리글 사이를 같은 간격으로 맞춘다
-  profileContent: { gap: spacing.lg },
+  profilePostCaption: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: 6,
+  },
+  // 구역과 구역(프로필 카드, 캐릭터 구역, "최근 게시물" 머리글, 게시물) 사이를 같은 간격으로 넉넉히 띄운다
+  profileContent: { gap: spacing.xxl },
   runRow: { gap: 4, paddingVertical: spacing.sm },
   runValues: {
     flexDirection: 'row',
@@ -2258,25 +2724,14 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
   },
-  // 뒤로 가기 버튼이 없으면 제목을 본문과 같은 왼쪽 선에 맞춘다
-  headerNoBack: { paddingLeft: spacing.xl, minHeight: SCREEN_HEADER_HEIGHT },
+  // 뒤로 가기 버튼이 없는 화면(서브 메뉴의 내 프로필). 제목은 본문과 같은 왼쪽 선에,
+  // 오른쪽 버튼은 탐색·메시지 헤더의 버튼과 같은 자리에 둔다. 높이도 그 헤더들과 같다
+  headerNoBack: {
+    paddingHorizontal: spacing.xl,
+    minHeight: SCREEN_HEADER_HEIGHT,
+  },
   content: { padding: spacing.xl, paddingBottom: 60, gap: spacing.md },
   feedCanvas: { backgroundColor: colors.surface },
-  // 오른쪽 아래에 떠 있는 원형 글쓰기 버튼. 서브 네비게이션이 펼쳐지면 위로 비켜 준다
-  writeFab: { position: 'absolute', right: spacing.xl },
-  writeButton: {
-    width: WRITE_SIZE,
-    height: WRITE_SIZE,
-    borderRadius: WRITE_SIZE / 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.primaryAction,
-    shadowColor: '#101814',
-    shadowOpacity: 0.12,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 3,
-  },
   toolbar: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2304,17 +2759,6 @@ const styles = StyleSheet.create({
   },
   dim: { opacity: 0.75 },
   section: { marginVertical: spacing.md },
-  tabs: {
-    flexDirection: 'row',
-    paddingHorizontal: 16,
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    gap: 20,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  selectedTab: { borderBottomColor: colors.primary },
   loading: { marginVertical: 40 },
   empty: {
     alignItems: 'center',
@@ -2353,27 +2797,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   feedSheet: { flex: 1, overflow: 'hidden', backgroundColor: colors.surface },
-  exploreHeader: {
-    height: SCREEN_HEADER_HEIGHT,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
   discoveryRow: {
     flexDirection: 'row',
     padding: 16,
     gap: 8,
     marginBottom: 6,
   },
-  discovery: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    flex: 1,
-    paddingHorizontal: 8,
-    minHeight: 40,
-  },
+  discovery: { flex: 1, paddingHorizontal: spacing.md },
   postHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2394,21 +2824,29 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  postCaption: { paddingHorizontal: spacing.lg, gap: 7 },
-  postCounts: {
+  // 아이콘과 그 오른쪽 숫자를 한 번에 누를 수 있게 묶는다. 숫자가 없으면 아이콘 칸(44)만 남는다
+  socialAction: {
+    minWidth: 44,
+    height: 44,
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: spacing.md,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    gap: 5,
   },
+  socialCount: { fontSize: 15, lineHeight: 20 },
+  postCaption: { paddingHorizontal: spacing.lg, gap: 7 },
   captionText: { fontSize: 14, lineHeight: 21 },
+  captionAuthor: { fontFamily: fonts.bold },
+  withRunners: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  withRunnerName: { fontFamily: fonts.semibold, color: colors.text },
   postAuthorName: { fontSize: 15, lineHeight: 21 },
   postMeta: { fontSize: 12, lineHeight: 16 },
   runTile: {
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.xxl,
     gap: spacing.md,
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.secondarySoft,
   },
   runTileTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   runTileDistance: { flexDirection: 'row', alignItems: 'baseline', gap: 8 },
@@ -2419,12 +2857,9 @@ const styles = StyleSheet.create({
     gap: spacing.md,
   },
   runTileNumber: {
+    ...typography.numberHero,
     flexShrink: 1,
-    fontFamily: fonts.extrabold,
-    fontSize: 62,
-    lineHeight: 74,
     color: colors.primaryInk,
-    letterSpacing: -2,
   },
   attachedRun: {
     flexDirection: 'row',
@@ -2487,11 +2922,75 @@ const styles = StyleSheet.create({
     minHeight: 48,
   },
   composer: { minHeight: 160, textAlignVertical: 'top' },
-  runChoice: {
-    padding: spacing.md,
+  // 글쓰기: 첨부 → 내용 → 태그 → 공개 범위 → 함께 달린 사람
+  composeContent: {
+    padding: spacing.xl,
+    paddingBottom: 60,
+    gap: spacing.xxl,
+  },
+  composeSection: { gap: spacing.md },
+  composeHeading: { gap: 2 },
+  attachChoices: { flexDirection: 'row', gap: spacing.md },
+  attachChoice: {
+    flex: 1,
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingVertical: spacing.xl,
+    paddingHorizontal: spacing.md,
+    borderRadius: radius.lg,
+    borderWidth: 1.5,
+    borderStyle: 'dashed',
+    borderColor: colors.primaryBorder,
+    backgroundColor: colors.surface,
+  },
+  attachIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: spacing.xs,
+  },
+  pressedChoice: { opacity: 0.7 },
+  attachedPhoto: { borderRadius: radius.md },
+  attachmentActions: { flexDirection: 'row', gap: spacing.sm },
+  composerRun: {
+    gap: spacing.sm,
+    padding: spacing.lg,
+    borderRadius: radius.md,
+    backgroundColor: colors.secondarySoft,
+  },
+  attachedRunNumber: {
+    ...typography.numberLarge,
+    color: colors.primaryInk,
+  },
+  choices: { flexDirection: 'row', gap: spacing.sm },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.md,
+    paddingTop: spacing.xs,
+  },
+  runnerChips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
+  runnerChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    borderRadius: 18,
+    backgroundColor: colors.primarySoft,
+  },
+  addRunner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: spacing.md,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: radius.md,
   },
   comment: {
     borderBottomWidth: StyleSheet.hairlineWidth,
@@ -2510,4 +3009,4 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
   },
-});
+}));

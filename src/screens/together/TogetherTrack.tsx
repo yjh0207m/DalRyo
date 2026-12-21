@@ -9,7 +9,7 @@ import {
   socialRequest,
   type RunnerProfile,
 } from '../../services/social.service';
-import { togetherColors as colors, fonts, radius, spacing } from '../../theme';
+import { colors, fonts, radius, spacing, themedStyles } from '../../theme';
 import {
   CHARACTER_STAGE_ORDER,
   CHARACTER_TYPES,
@@ -233,7 +233,7 @@ function TrackLane({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   track: { gap: spacing.sm },
   activeTrack: {
     flex: 1,
@@ -259,7 +259,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sm,
     overflow: 'hidden',
   },
-  ownRail: { backgroundColor: colors.track },
+  ownRail: { backgroundColor: colors.primarySoft },
   railMarks: {
     position: 'absolute',
     top: 0,
@@ -269,7 +269,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
   },
-  railMark: { width: 1, backgroundColor: colors.trackLine },
+  railMark: { width: 1, backgroundColor: colors.border },
   finishLine: {
     position: 'absolute',
     right: 23,
@@ -296,4 +296,4 @@ const styles = StyleSheet.create({
   name: { flex: 1 },
   numbers: { flexShrink: 0 },
   distance: { fontFamily: fonts.bold, fontVariant: ['tabular-nums'] },
-});
+}));

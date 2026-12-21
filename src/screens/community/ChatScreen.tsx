@@ -34,6 +34,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Flag,
   LogOut,
   MessageSquare,
   MoreHorizontal,
@@ -49,15 +50,17 @@ import {
   AppText,
   Button,
   IconButton,
+  SectionHeader,
   type ActionSheetItem,
 } from '../../components/ui';
-import { colors, fonts } from '../../theme';
+import { colors, fonts, themedStyles } from '../../theme';
 import {
   myUid,
   socialError,
   socialRequest,
   type PublicProfile,
 } from '../../services/social.service';
+import { ReportSheet, sendReport } from './ReportSheet';
 import {
   blockConversation,
   createGroupConversation,
@@ -140,7 +143,6 @@ function Header({
   onTitlePress,
   subtitle,
   avatar,
-  hideBack = false,
 }: {
   title: string;
   onBack: () => void;
@@ -148,19 +150,15 @@ function Header({
   onTitlePress?: () => void;
   subtitle?: string;
   avatar?: React.ReactNode;
-  // 서브 네비게이션으로 오가는 메시지 목록처럼 뒤로 가기 버튼이 필요 없을 때
-  hideBack?: boolean;
 }) {
   return (
-    <View style={[s.header, hideBack && s.headerNoBack]}>
-      {!hideBack && (
-        <IconButton
-          icon={ChevronLeft}
-          variant="plain"
-          accessibilityLabel="대화에서 뒤로"
-          onPress={onBack}
-        />
-      )}
+    <View style={s.header}>
+      <IconButton
+        icon={ChevronLeft}
+        variant="plain"
+        accessibilityLabel="대화에서 뒤로"
+        onPress={onBack}
+      />
       <Pressable
         style={[s.headerTitle, !!avatar && s.headerIdentity]}
         disabled={!onTitlePress}
@@ -170,11 +168,7 @@ function Header({
       >
         {avatar}
         <View style={s.grow}>
-          <AppText
-            variant={hideBack ? 'label' : 'subheading'}
-            color={hideBack ? colors.textMuted : colors.text}
-            numberOfLines={1}
-          >
+          <AppText variant="subheading" numberOfLines={1}>
             {title}
           </AppText>
           {!!subtitle && (
@@ -349,6 +343,12 @@ export function ChatScreen({
       if (alive.current) setLoadingMore(false);
     }
   };
+  // 새 대화 상대 고르기
+  const startNew = () => {
+    setError('');
+    setCreatingGroup(false);
+    setChoosing(true);
+  };
   if (roomId)
     return (
       <ConversationView
@@ -387,23 +387,31 @@ export function ChatScreen({
       style={s.screen}
       edges={bottomInset ? ['top'] : ['top', 'bottom']}
     >
-      <Header
-        title="메시지"
-        hideBack={hideBack}
-        onBack={back}
-        right={
-          <IconButton
-            icon={Plus}
-            variant="plain"
-            accessibilityLabel="새 대화"
-            onPress={() => {
-              setError('');
-              setCreatingGroup(false);
-              setChoosing(true);
-            }}
-          />
-        }
-      />
+      {hideBack ? (
+        // 커뮤니티 서브 메뉴의 메시지는 피드·탐색과 같은 헤더(영문 작은 제목)를 쓴다
+        <View style={s.sectionHeader}>
+          <SectionHeader label="MESSAGES" accessibilityLabel="메시지">
+            <IconButton
+              icon={Plus}
+              accessibilityLabel="새 대화"
+              onPress={startNew}
+            />
+          </SectionHeader>
+        </View>
+      ) : (
+        <Header
+          title="메시지"
+          onBack={back}
+          right={
+            <IconButton
+              icon={Plus}
+              variant="plain"
+              accessibilityLabel="새 대화"
+              onPress={startNew}
+            />
+          }
+        />
+      )}
       {onTogether && (
         <View style={s.together}>
           <Button
@@ -581,21 +589,34 @@ function GroupMemberRow({
   );
 }
 
-function GroupSender({ room, uid }: { room: Conversation; uid: string }) {
+// 그룹 채팅에서 연속 메시지 묶음의 첫 말풍선 위에 붙는 보낸 사람 이름. 말풍선과 같은 왼쪽 선에 맞춘다
+function GroupSenderName({
+  room,
+  uid,
+  testID,
+}: {
+  room: Conversation;
+  uid: string;
+  testID?: string;
+}) {
   const profile = usePostAuthor(uid, room) ?? room.profiles[uid];
   return (
-    <View style={s.groupSender}>
-      <Avatar profile={profile} compact />
-      <AppText
-        variant="label"
-        color={colors.textMuted}
-        numberOfLines={1}
-        style={s.grow}
-      >
-        {profile?.display_name ?? '러너'}
-      </AppText>
-    </View>
+    <AppText
+      testID={testID}
+      variant="label"
+      color={colors.textMuted}
+      numberOfLines={1}
+      style={[s.groupSenderName, s.incomingIndent]}
+    >
+      {profile?.display_name ?? '러너'}
+    </AppText>
   );
+}
+
+// 그룹 채팅에서 묶음의 마지막 말풍선 옆에 붙는 보낸 사람 사진
+function GroupSenderAvatar({ room, uid }: { room: Conversation; uid: string }) {
+  const profile = usePostAuthor(uid, room) ?? room.profiles[uid];
+  return <Avatar profile={profile} compact />;
 }
 
 function sameMessageGroup(message: ChatMessage, neighbor?: ChatMessage) {
@@ -969,6 +990,7 @@ export function ConversationView({
     [loadingMore, setLoadingMore] = useState(false),
     [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState<string | null>(null);
   const [renameError, setRenameError] = useState('');
@@ -1089,7 +1111,9 @@ export function ConversationView({
     : room?.members.find(member => member !== uid);
   const currentProfile = usePostAuthor(peer, room);
   const profile = currentProfile ?? (peer ? room?.profiles[peer] : undefined);
-  const blocked = !!room?.blocked_by.length;
+  // 1:1 대화의 상대가 탈퇴했으면 메시지를 보낼 수 없다(메시지는 "탈퇴한 러너"로 남는다)
+  const peerGone = !groupRoom && !!room?.deleted_members?.length;
+  const blocked = !!room?.blocked_by.length || peerGone;
   const send = async () => {
     const value = body.trim();
     if (!value || sending.current || blocked || !room || loading || error)
@@ -1229,6 +1253,12 @@ export function ConversationView({
     icon: muted ? Bell : BellOff,
     onPress: changeMute,
   };
+  const reportOption: ActionSheetItem = {
+    label: '신고',
+    accessibilityLabel: '대화 신고',
+    icon: Flag,
+    onPress: () => setReportOpen(true),
+  };
   const settings: ActionSheetItem[] = groupRoom
     ? [
         {
@@ -1245,6 +1275,7 @@ export function ConversationView({
           },
         },
         muteOption,
+        reportOption,
         {
           label: '채팅방 나가기',
           icon: LogOut,
@@ -1253,7 +1284,7 @@ export function ConversationView({
         },
       ]
     : [
-        ...(peer && onProfile
+        ...(peer && onProfile && !peerGone
           ? [
               {
                 label: '상대 프로필 보기',
@@ -1263,14 +1294,19 @@ export function ConversationView({
             ]
           : []),
         muteOption,
-        {
-          label: room?.blocked_by.includes(uid)
-            ? '대화 차단 해제'
-            : '대화 차단',
-          icon: Ban,
-          danger: !room?.blocked_by.includes(uid),
-          onPress: confirmBlock,
-        },
+        reportOption,
+        ...(peerGone
+          ? []
+          : [
+              {
+                label: room?.blocked_by.includes(uid)
+                  ? '대화 차단 해제'
+                  : '대화 차단',
+                icon: Ban,
+                danger: !room?.blocked_by.includes(uid),
+                onPress: confirmBlock,
+              },
+            ]),
       ];
   return (
     <SafeAreaView style={s.screen} edges={['top', 'bottom']}>
@@ -1289,7 +1325,9 @@ export function ConversationView({
           ) : undefined
         }
         onBack={onBack}
-        onTitlePress={peer && onProfile ? () => onProfile(peer) : undefined}
+        onTitlePress={
+          peer && onProfile && !peerGone ? () => onProfile(peer) : undefined
+        }
         right={
           <IconButton
             icon={MoreHorizontal}
@@ -1375,14 +1413,17 @@ export function ConversationView({
                 const own = item.sender_uid === uid;
                 const previous = chronological[index - 1];
                 const next = chronological[index + 1];
+                // 같은 사람이 같은 분에 연달아 보낸 메시지는 한 묶음이다.
+                // 이름은 묶음의 첫 말풍선 위에, 프로필 사진과 시간은 마지막 말풍선에 한 번만 붙인다
                 const firstInGroup = !sameMessageGroup(item, previous);
-                const showTime = !sameMessageGroup(item, next);
+                const lastInGroup = !sameMessageGroup(item, next);
+                const showTime = lastInGroup;
                 const date = new Date(item.createdAt);
                 const showDay =
                   !previous ||
                   new Date(previous.createdAt).toDateString() !==
                     date.toDateString();
-                const showDirectAvatar = !own && !groupRoom && firstInGroup;
+                const showAvatar = !own && lastInGroup;
                 const unreadCount =
                   item.createdAt > 0
                     ? (room?.members ?? []).filter(
@@ -1408,15 +1449,40 @@ export function ConversationView({
                       </AppText>
                     )}
                     {!own && groupRoom && firstInGroup && (
-                      <GroupSender room={groupRoom} uid={item.sender_uid} />
+                      <GroupSenderName
+                        testID={`message-sender-${item.id}`}
+                        room={groupRoom}
+                        uid={item.sender_uid}
+                      />
                     )}
                     <View
                       style={[s.messageRow, own ? s.ownRow : s.incomingIndent]}
                     >
-                      {showDirectAvatar && (
-                        <View style={s.directAvatar}>
-                          <Avatar profile={profile} compact />
-                        </View>
+                      {showAvatar && (
+                        // 상대 사진을 누르면 그 사람 프로필로 간다
+                        <Pressable
+                          testID={`message-avatar-${item.id}`}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${
+                            (groupRoom
+                              ? groupRoom.profiles[item.sender_uid]
+                              : profile
+                            )?.display_name ?? '러너'
+                          } 프로필`}
+                          disabled={!onProfile}
+                          onPress={() => onProfile?.(item.sender_uid)}
+                          hitSlop={4}
+                          style={s.senderAvatar}
+                        >
+                          {groupRoom ? (
+                            <GroupSenderAvatar
+                              room={groupRoom}
+                              uid={item.sender_uid}
+                            />
+                          ) : (
+                            <Avatar profile={profile} compact />
+                          )}
+                        </Pressable>
                       )}
                       {own && unreadCount > 0 && (
                         <AppText
@@ -1429,7 +1495,15 @@ export function ConversationView({
                         </AppText>
                       )}
                       <View
-                        style={[s.bubble, own ? s.ownBubble : s.otherBubble]}
+                        style={[
+                          s.bubble,
+                          own ? s.ownBubble : s.otherBubble,
+                          // 묶음 안쪽으로 이어지는 모서리만 작게 해서 한 덩어리로 보이게 한다
+                          !firstInGroup &&
+                            (own ? s.ownJoinTop : s.otherJoinTop),
+                          !lastInGroup &&
+                            (own ? s.ownJoinBottom : s.otherJoinBottom),
+                        ]}
                       >
                         <AppText
                           selectable
@@ -1471,7 +1545,9 @@ export function ConversationView({
           )}
           {blocked && (
             <AppText align="center" color={colors.textMuted} style={s.notice}>
-              {room?.blocked_by.includes(uid)
+              {peerGone
+                ? '탈퇴한 러너와의 대화예요. 메시지를 보낼 수 없어요.'
+                : room?.blocked_by.includes(uid)
                 ? '내가 차단한 대화예요. 설정에서 해제할 수 있어요.'
                 : '현재 메시지를 보낼 수 없는 대화예요.'}
             </AppText>
@@ -1529,7 +1605,7 @@ export function ConversationView({
               {busy ? (
                 <ActivityIndicator color="white" />
               ) : (
-                <ArrowUp size={24} color="white" />
+                <ArrowUp size={24} color={colors.textOnPrimary} />
               )}
             </Pressable>
           </View>
@@ -1540,6 +1616,16 @@ export function ConversationView({
         onClose={() => setSettingsOpen(false)}
         items={settings}
       />
+      {reportOpen && (
+        <ReportSheet
+          target={{ type: 'chat', id, uid: peer }}
+          note="검토를 위해 최근 메시지가 함께 전달돼요."
+          onClose={() => setReportOpen(false)}
+          onSubmit={(reason, detail) =>
+            sendReport({ type: 'chat', id, uid: peer }, reason, detail)
+          }
+        />
+      )}
       {groupRoom && renameDraft !== null && (
         <Modal animationType="slide" onRequestClose={closeRename}>
           <SafeAreaView style={s.screen}>
@@ -1625,7 +1711,7 @@ export function ConversationView({
   );
 }
 
-const s = StyleSheet.create({
+const s = themedStyles(() => ({
   together: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 8 },
   screen: { flex: 1, backgroundColor: colors.surface },
   grow: { flex: 1 },
@@ -1639,7 +1725,8 @@ const s = StyleSheet.create({
     gap: 8,
   },
   // 탐색·내 프로필의 머리글과 같은 높이로 맞춘다
-  headerNoBack: { paddingLeft: 20, minHeight: 48 },
+  // 커뮤니티 서브 메뉴의 메시지 목록 헤더. 피드 헤더처럼 본문과 같은 좌우 여백에 둔다
+  sectionHeader: { paddingHorizontal: 20 },
   headerTitle: { flex: 1 },
   headerIdentity: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   headerAction: {
@@ -1688,6 +1775,8 @@ const s = StyleSheet.create({
     marginHorizontal: 20,
     minHeight: 48,
     color: colors.text,
+    // 바탕색을 주어야 안드로이드 기본 밑줄이 테두리 선과 겹쳐 보이지 않는다
+    backgroundColor: colors.surface,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
     fontFamily: fonts.regular,
@@ -1741,17 +1830,14 @@ const s = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   messageRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  messageItem: { marginBottom: 4 },
-  messageGroupEnd: { marginBottom: 10 },
+  // 묶음 안의 말풍선끼리는 붙여 두고, 묶음과 묶음 사이는 넉넉히 띄운다
+  messageItem: { marginBottom: 3 },
+  messageGroupEnd: { marginBottom: 16 },
   ownRow: { justifyContent: 'flex-end' },
-  groupSender: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    marginBottom: 4,
-  },
+  groupSenderName: { marginBottom: 6 },
   incomingIndent: { marginLeft: 38 },
-  directAvatar: { position: 'absolute', left: -38, top: 0 },
+  // 묶음의 마지막 말풍선 아래쪽에 맞춘 사진
+  senderAvatar: { position: 'absolute', left: -38, bottom: 0 },
   bubble: {
     maxWidth: '78%',
     flexShrink: 1,
@@ -1759,14 +1845,12 @@ const s = StyleSheet.create({
     paddingVertical: 12,
     borderRadius: 20,
   },
-  ownBubble: {
-    backgroundColor: colors.primarySoft,
-    borderBottomRightRadius: 6,
-  },
-  otherBubble: {
-    backgroundColor: colors.surfaceMuted,
-    borderBottomLeftRadius: 6,
-  },
+  ownBubble: { backgroundColor: colors.primarySoft },
+  otherBubble: { backgroundColor: colors.surfaceMuted },
+  ownJoinTop: { borderTopRightRadius: 6 },
+  ownJoinBottom: { borderBottomRightRadius: 6 },
+  otherJoinTop: { borderTopLeftRadius: 6 },
+  otherJoinBottom: { borderBottomLeftRadius: 6 },
   messageText: { fontSize: 15, lineHeight: 23 },
   messageMeta: { fontSize: 10, paddingTop: 3 },
   unreadCount: { fontSize: 11, fontFamily: fonts.semibold, paddingBottom: 2 },
@@ -1802,4 +1886,4 @@ const s = StyleSheet.create({
   },
   disabled: { opacity: 0.4 },
   notice: { padding: 12, fontSize: 12 },
-});
+}));
