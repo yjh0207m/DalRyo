@@ -6,7 +6,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import type { LucideIcon } from 'lucide-react-native';
-import { colors, radius, spacing } from '../../theme';
+import { colors, radius, spacing, type AccentPalette } from '../../theme';
 import { AppText } from './AppText';
 type Props = {
   label: string;
@@ -17,6 +17,7 @@ type Props = {
   trailingIcon?: LucideIcon;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  palette?: AccentPalette;
 };
 export function Button({
   label,
@@ -27,12 +28,13 @@ export function Button({
   trailingIcon: TrailingIcon,
   disabled,
   style,
+  palette,
 }: Props) {
   const tint =
     variant === 'primary'
       ? colors.textOnPrimary
       : variant === 'ghost'
-      ? colors.primaryInk
+      ? palette?.primaryInk ?? colors.primaryInk
       : colors.text;
   return (
     <Pressable
@@ -46,6 +48,7 @@ export function Button({
         styles[variant],
         disabled && styles.disabled,
         pressed && !disabled && styles.pressed,
+        palette && variant === 'primary' && {backgroundColor: pressed && !disabled ? palette.primaryPressed : palette.primaryAction},
         style,
       ]}
     >

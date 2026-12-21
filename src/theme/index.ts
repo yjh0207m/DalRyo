@@ -40,6 +40,33 @@ export const colors = {
   stoneSoft: '#ECEDEC',
 } as const;
 
+// main의 블루 팔레트를 같이 달리기 흐름에 먼저 적용한다.
+export const togetherColors = {
+  ...colors,
+  primary: '#0A66C2',
+  primaryAction: '#0A66C2',
+  primaryPressed: '#0857A6',
+  primaryInk: '#0A66C2',
+  primarySoft: '#E8F1FB',
+  primaryBorder: '#A9CBF0',
+  secondarySoft: '#EAF2FB',
+  progressTrack: 'rgba(10,102,194,0.14)',
+  track: '#E8F1FB',
+  background: '#FFFFFF',
+  surfaceMuted: '#F2F4F7',
+  border: '#E1E5EA',
+  text: '#141A21',
+  textMuted: '#5A6573',
+  success: '#1E7F4A',
+};
+
+export type AccentPalette = {
+  primaryAction: string;
+  primaryPressed: string;
+  primaryInk: string;
+  primarySoft: string;
+};
+
 // Pretendard (SIL OFL). Android는 파일명, iOS는 PostScript 이름으로 찾는데 둘이 같다.
 // 커스텀 폰트에는 fontWeight를 함께 주지 않는다 (Android에서 시스템 폰트로 바뀔 수 있음)
 export const fonts = {

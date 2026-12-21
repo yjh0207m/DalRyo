@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Image, StyleSheet, View } from 'react-native';
 import { UserRound } from 'lucide-react-native';
-import { colors } from '../../theme';
+import { togetherColors as colors } from '../../theme';
 
 export function RunnerAvatar({
   uri,

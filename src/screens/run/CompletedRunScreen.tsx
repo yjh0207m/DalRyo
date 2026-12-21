@@ -18,12 +18,14 @@ export function CompletedRunScreen({
   onClose,
   onRecordBack,
   onPosted,
+  together,
 }: {
   run: RunDocument;
   before: RunStartSnapshot;
   character: CharacterDocument;
   onClose: () => void;
   onRecordBack?: () => void;
+  together?: boolean;
   // 카드를 피드에 올린 뒤 호출된다. 호출하는 쪽에서 커뮤니티 피드로 보낸다
   onPosted?: () => void;
 }) {
@@ -62,6 +64,7 @@ export function CompletedRunScreen({
           totalKmBefore={growth.totalKmBefore}
           wasFrozen={growth.wasFrozen}
           growthDistanceKm={growth.growthDistanceKm}
+          together={together}
           onTakePhoto={() => setPage('share')}
           onViewRecord={() => setPage('detail')}
           onClose={onClose}

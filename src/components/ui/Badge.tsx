@@ -1,6 +1,6 @@
 import React from 'react';
 import {StyleSheet, View} from 'react-native';
-import {colors, radius} from '../../theme';
+import {colors, radius, type AccentPalette} from '../../theme';
 import {AppText} from './AppText';
 
 // onSoft: 연한 초록 배경(히어로 카드 등) 위에 올릴 때
@@ -14,10 +14,14 @@ const TONES: Record<Tone, {bg: string; fg: string}> = {
   stone: {bg: colors.stoneSoft, fg: colors.textMuted},
 };
 
-export function Badge({label, tone = 'brand'}: {label: string; tone?: Tone}) {
+export function Badge({label, tone = 'brand', palette = colors}: {
+  label: string; tone?: Tone; palette?: AccentPalette;
+}) {
+  const accent = tone === 'brand' || tone === 'onSoft';
+  const backgroundColor = tone === 'brand' ? palette.primarySoft : TONES[tone].bg;
   return (
-    <View style={[styles.base, {backgroundColor: TONES[tone].bg}]}>
-      <AppText variant="label" color={TONES[tone].fg}>
+    <View style={[styles.base, {backgroundColor}]}>
+      <AppText variant="label" color={accent ? palette.primaryInk : TONES[tone].fg}>
         {label}
       </AppText>
     </View>

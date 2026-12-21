@@ -18,7 +18,7 @@ import { useCountUp } from '../../components/celebrate/useCountUp';
 import { RouteMap } from '../../components/maps/RouteMap';
 import { MeadowScene } from '../../components/scene/MeadowScene';
 import { AppText, Button, IconButton, ProgressBar } from '../../components/ui';
-import { colors, fonts, radius, spacing, typography } from '../../theme';
+import { colors, fonts, radius, spacing, togetherColors, typography } from '../../theme';
 import type {
   CharacterStage,
   CharacterType,
@@ -52,6 +52,7 @@ type Props = {
   totalKmBefore?: number;
   // 돌 변신 상태에서 달렸으면 해동 연출
   wasFrozen?: boolean;
+  together?: boolean;
   // 카메라 필터(F-CAM-01) 구현 전에는 넘기지 않으면 버튼이 숨겨진다
   onTakePhoto?: () => void;
   onViewRecord: () => void;
@@ -63,6 +64,7 @@ const MEADOW_HEIGHT = 220;
 
 export function RunCompleteScreen({
   distanceKm,
+  together = false,
   growthDistanceKm = distanceKm,
   durationSec,
   avgPaceSec,
@@ -79,6 +81,7 @@ export function RunCompleteScreen({
   onViewRecord,
   onClose,
 }: Props) {
+  const palette = together ? togetherColors : colors;
   const insets = useSafeAreaInsets();
   const window = useWindowDimensions();
   const t = useDialect();
@@ -106,7 +109,7 @@ export function RunCompleteScreen({
 
   return (
     <View style={[styles.screen, { paddingTop: insets.top }]}>
-      <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
+      <StatusBar barStyle="dark-content" backgroundColor={palette.background} />
       <View style={styles.header}>
         <AppText variant="subheading">
           {revealed ? '달리기 완료' : '달리기 결과'}
@@ -125,7 +128,20 @@ export function RunCompleteScreen({
           !revealed && styles.revealContent,
         ]}
       >
-        {revealed && <DistanceResult distanceKm={distanceKm} />}
+        {revealed && (
+          <View style={styles.resultSummary}>
+            <DistanceResult distanceKm={distanceKm} accent={palette.primaryInk} />
+            <View style={styles.statsRow}>
+              <Stat label="시간" value={formatDuration(durationSec)} unit="분:초" />
+              <Stat
+                label="평균 페이스"
+                value={avgPaceSec > 0 ? formatPace(avgPaceSec) : '—'}
+                unit="/km"
+              />
+              <Stat label="칼로리" value={String(calories)} unit="kcal" />
+            </View>
+          </View>
+        )}
         {!revealed && <Headline title={title} subtitle={subtitle} />}
         <View style={[styles.growthPanel, !revealed && styles.revealPanel]}>
           <View style={styles.sceneClip}>
@@ -155,26 +171,16 @@ export function RunCompleteScreen({
               stageAfter={stageAfterRun}
               totalKmBefore={totalKmBefore}
               title={mode === 'complete' ? '오늘의 성장' : title}
+              accent={palette.primaryInk}
+              trackColor={together ? togetherColors.progressTrack : colors.primaryBorder}
+              progressColor={palette.primary}
             />
           )}
         </View>
-        {revealed && (
+        {revealed && !!route && route.length > 1 && (
           <View style={styles.details}>
-            <AppText variant="heading">달리기 상세</AppText>
-            <View style={styles.statsRow}>
-              <Stat
-                label="시간"
-                value={formatDuration(durationSec)}
-                unit="분:초"
-              />
-              <Stat
-                label="평균 페이스"
-                value={avgPaceSec > 0 ? formatPace(avgPaceSec) : '—'}
-                unit="/km"
-              />
-              <Stat label="칼로리" value={String(calories)} unit="kcal" />
-            </View>
-            {!!route && route.length > 1 && <RouteMap route={route} compact />}
+            <AppText variant="heading">내가 달린 길</AppText>
+            <RouteMap route={route} compact />
           </View>
         )}
       </ScrollView>
@@ -187,12 +193,14 @@ export function RunCompleteScreen({
         >
           <Button
             label="기록 보기"
+            palette={together ? togetherColors : undefined}
             icon={CalendarDays}
             onPress={onViewRecord}
           />
           {onTakePhoto && (
             <Button
               label="달료랑 사진 찍기"
+              palette={together ? togetherColors : undefined}
               icon={Camera}
               variant="ghost"
               size="md"
@@ -247,7 +255,7 @@ function Headline({ title, subtitle }: { title: string; subtitle: string }) {
   );
 }
 
-function DistanceResult({ distanceKm }: { distanceKm: number }) {
+function DistanceResult({ distanceKm, accent }: { distanceKm: number; accent: string }) {
   const km = useCountUp(distanceKm, true);
   return (
     <View
@@ -265,7 +273,7 @@ function DistanceResult({ distanceKm }: { distanceKm: number }) {
         >
           {km.toFixed(2)}
         </AppText>
-        <AppText variant="heading" color={colors.primaryInk}>
+        <AppText variant="heading" color={accent}>
           km
         </AppText>
       </View>
@@ -279,12 +287,18 @@ function GrowthRow({
   stageAfter,
   totalKmBefore,
   title,
+  accent,
+  trackColor,
+  progressColor,
 }: {
   distanceKm: number;
   stageBefore: CharacterStage;
   stageAfter: CharacterStage;
   totalKmBefore?: number;
   title: string;
+  accent: string;
+  trackColor: string;
+  progressColor: string;
 }) {
   const exp = calculateRunExp(distanceKm);
   const before =
@@ -310,7 +324,7 @@ function GrowthRow({
           <AppText variant="caption" color={colors.textMuted}>
             {STAGE_LABELS[after.next]}까지
           </AppText>
-          <AppText variant="heading" color={colors.primaryInk}>
+          <AppText variant="heading" color={accent}>
             {showChange
               ? `${previousKm} → ${remainingKm} km`
               : `${remainingKm} km 남음`}
@@ -318,7 +332,8 @@ function GrowthRow({
           <ProgressBar
             value={after.progress}
             height={5}
-            trackColor={colors.primaryBorder}
+            color={progressColor}
+            trackColor={trackColor}
           />
         </>
       ) : stageAfter === 'runner' ? (
@@ -326,7 +341,7 @@ function GrowthRow({
           최종 단계 · 러너
         </AppText>
       ) : null}
-      <AppText variant="label" color={colors.primaryInk}>
+      <AppText variant="label" color={accent}>
         +{exp} EXP
       </AppText>
     </View>
@@ -426,13 +441,13 @@ const styles = StyleSheet.create({
   },
   revealContent: { flexGrow: 1, justifyContent: 'center' },
   titleBlock: { gap: spacing.xs },
-  growthPanel: {
-    backgroundColor: colors.primarySoft,
+  resultSummary: { gap: spacing.md },
+  growthPanel: { gap: spacing.md },
+  revealPanel: { backgroundColor: colors.sceneSky, borderRadius: radius.lg, overflow: 'hidden' },
+  sceneClip: {
     borderRadius: radius.lg,
     overflow: 'hidden',
   },
-  revealPanel: { backgroundColor: colors.sceneSky },
-  sceneClip: { overflow: 'hidden' },
   actor: { alignItems: 'center' },
   distanceResult: { gap: spacing.xs, paddingTop: spacing.xs },
   distanceValue: {
@@ -448,8 +463,6 @@ const styles = StyleSheet.create({
   },
   growth: {
     gap: spacing.xs,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
   },
   details: {
     gap: spacing.sm,

@@ -9,7 +9,7 @@ import {
   socialRequest,
   type RunnerProfile,
 } from '../../services/social.service';
-import { colors, fonts } from '../../theme';
+import { togetherColors as colors, fonts, radius, spacing } from '../../theme';
 import {
   CHARACTER_STAGE_ORDER,
   CHARACTER_TYPES,
@@ -25,6 +25,7 @@ type Props = {
   goalKm: number;
   own: Pick<RoomMember, 'current_km' | 'pace_sec' | 'state'>;
   syncError: boolean;
+  embedded?: boolean;
 };
 
 export function TogetherTrack({
@@ -35,6 +36,7 @@ export function TogetherTrack({
   goalKm,
   own,
   syncError,
+  embedded = false,
 }: Props) {
   const peers = members.filter(member => member.uid !== uid);
   const [now, setNow] = useState(Date.now);
@@ -45,19 +47,26 @@ export function TogetherTrack({
     const timer = setInterval(() => setNow(Date.now()), 5000);
     return () => clearInterval(timer);
   }, [hasPeers]);
+  const lanes = (
+    <>
+      <TrackLane
+        name={ownProfile.display_name || '나'}
+        photo={ownProfile.profile_image}
+        mine
+        progress={own}
+        goalKm={goalKm}
+        pet={character}
+      />
+      {peers.map(member => (
+        <PeerLane key={member.uid} member={member} goalKm={goalKm}
+          stale={member.state !== 'finished' && (!member.updatedAtMs || now - member.updatedAtMs >= 25000)} />
+      ))}
+    </>
+  );
   return (
-    <View style={styles.track}>
+    <View style={[styles.track, !embedded && styles.activeTrack]}>
       <View style={styles.heading}>
-        <View style={styles.name}>
-          <AppText
-            variant="label"
-            color={colors.primaryInk}
-            style={styles.eyebrow}
-          >
-            LIVE TRACK
-          </AppText>
-          <AppText variant="subheading">같이 달리기 트랙</AppText>
-        </View>
+        <AppText variant="heading" style={styles.name}>같이 달리기 트랙</AppText>
         <View style={styles.goal}>
           <Flag size={14} color={colors.primaryInk} />
           <AppText variant="label" color={colors.primaryInk}>
@@ -70,20 +79,13 @@ export function TogetherTrack({
           진행 상황을 갱신하지 못했어요.
         </AppText>
       )}
-      <ScrollView style={styles.lanes} nestedScrollEnabled>
-        <TrackLane
-          name={ownProfile.display_name || '나'}
-          photo={ownProfile.profile_image}
-          mine
-          progress={own}
-          goalKm={goalKm}
-          pet={character}
-        />
-        {peers.map(member => (
-          <PeerLane key={member.uid} member={member} goalKm={goalKm}
-            stale={member.state !== 'finished' && (!member.updatedAtMs || now - member.updatedAtMs >= 25000)} />
-        ))}
-      </ScrollView>
+      {embedded ? (
+        <View style={styles.lanes}>{lanes}</View>
+      ) : (
+        <ScrollView contentContainerStyle={styles.lanes} nestedScrollEnabled>
+          {lanes}
+        </ScrollView>
+      )}
     </View>
   );
 }
@@ -165,7 +167,7 @@ function TrackLane({
     CHARACTER_TYPES.includes(pet.character_type) &&
     CHARACTER_STAGE_ORDER.includes(pet.stage);
   return (
-    <View style={[styles.lane, mine && styles.ownLane]}>
+    <View style={styles.lane}>
       <View style={styles.info}>
         <RunnerAvatar uri={photo} size={30} />
         <View style={styles.name}>
@@ -175,7 +177,7 @@ function TrackLane({
           </AppText>
           <AppText
             variant="label"
-            color={running || finished ? colors.primaryInk : colors.accentInk}
+            color={finished && ratio >= 1 ? colors.success : running ? colors.primaryInk : stale ? colors.accentInk : colors.textMuted}
           >
             {status}
           </AppText>
@@ -232,35 +234,29 @@ function TrackLane({
 }
 
 const styles = StyleSheet.create({
-  track: {
+  track: { gap: spacing.sm },
+  activeTrack: {
     flex: 1,
     minHeight: 0,
-    backgroundColor: colors.surface,
-    borderRadius: 16,
-    overflow: 'hidden',
+    paddingHorizontal: spacing.xl,
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   heading: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
+    gap: spacing.sm,
   },
-  eyebrow: { letterSpacing: 1.5, fontSize: 10 },
-  goal: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  notice: { paddingHorizontal: 12, paddingBottom: 6 },
-  lanes: { flex: 1 },
-  lane: {
-    paddingHorizontal: 12,
-    paddingBottom: 8,
-    backgroundColor: colors.surface,
-  },
-  ownLane: { backgroundColor: colors.background },
+  goal: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
+  notice: { paddingBottom: spacing.xs },
+  lanes: { gap: spacing.md, paddingBottom: spacing.xs },
+  lane: { gap: spacing.xs },
   rail: {
     height: 62,
     backgroundColor: colors.surfaceMuted,
-    borderRadius: 10,
+    borderRadius: radius.sm,
     overflow: 'hidden',
   },
   ownRail: { backgroundColor: colors.track },

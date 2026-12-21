@@ -23,7 +23,7 @@ import {
   ProgressBar,
 } from '../../components/ui';
 import { useRunSession, type RunResult } from '../../hooks/useRunSession';
-import { colors, fonts, typography } from '../../theme';
+import { colors, fonts, togetherColors, typography } from '../../theme';
 import type {
   CharacterStage,
   CharacterType,
@@ -81,6 +81,7 @@ export function RunningScreen({
   equipped,
 }: Props) {
   const insets = useSafeAreaInsets();
+  const palette = renderTrack ? togetherColors : colors;
   const t = useDialect();
   const compact = useWindowDimensions().height < 740;
   const session = useRunSession({ context, restore });
@@ -220,28 +221,29 @@ export function RunningScreen({
     ? '달리기 종료'
     : '기록 중';
   return (
-    <View style={styles.screen}>
+    <View style={[styles.screen, renderTrack && styles.togetherScreen]}>
       <StatusBar
         barStyle={countdown > 0 ? 'light-content' : 'dark-content'}
-        backgroundColor={countdown > 0 ? colors.primary : colors.surface}
+        backgroundColor={countdown > 0 ? palette.primary : palette.surface}
       />
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
         <View style={styles.statusLabel}>
-          <View style={[styles.statusDot, paused && styles.pausedDot]} />
+          <View style={[styles.statusDot, {backgroundColor: paused ? palette.accent : palette.primary}]} />
           <AppText
             variant="label"
-            color={paused ? colors.accentInk : colors.primaryInk}
+            color={paused ? palette.accentInk : palette.primaryInk}
           >
             {statusText}
           </AppText>
         </View>
         <Badge
+          palette={palette}
           label={getGoalLabel(goalType, goalValue)}
           tone={paused ? 'warm' : 'brand'}
         />
         {locked ? (
           <View style={styles.lockBadge} accessible accessibilityLabel="터치 잠금 중">
-            <Lock size={20} color={colors.primaryInk} />
+            <Lock size={20} color={palette.primaryInk} />
           </View>
         ) : (
           <IconButton
@@ -255,12 +257,12 @@ export function RunningScreen({
       </View>
       <View style={[styles.stats, compact && styles.compactStats]}>
         <View style={styles.cardHeading}>
-          <AppText variant="label" color={colors.textMuted}>
+          <AppText variant="label" color={palette.textMuted}>
             달린 거리
           </AppText>
           <AppText
             variant="label"
-            color={colors.primaryInk}
+            color={palette.primaryInk}
             numberOfLines={1}
             style={styles.contextTitle}
           >
@@ -275,7 +277,7 @@ export function RunningScreen({
           >
             {session.distanceKm.toFixed(2)}
           </AppText>
-          <AppText style={styles.km} color={colors.primaryInk}>
+          <AppText style={styles.km} color={palette.primaryInk}>
             km
           </AppText>
         </View>
@@ -311,29 +313,30 @@ export function RunningScreen({
         {progress !== null && (
           <View style={styles.progress}>
             <View style={styles.cardHeading}>
-              <AppText variant="caption" color={colors.textMuted}>
+              <AppText variant="caption" color={palette.textMuted}>
                 {progress >= 1
                   ? finishAtGoal
                     ? '목표 달성!'
                     : '목표 달성! 더 달려도 좋아요'
                   : '목표까지 한 걸음씩'}
               </AppText>
-              <AppText variant="label" color={colors.primaryInk}>
+              <AppText variant="label" color={palette.primaryInk}>
                 {Math.min(100, Math.floor(progress * 100))}%
               </AppText>
             </View>
-            <ProgressBar value={progress} height={5} />
+            <ProgressBar value={progress} height={5} color={palette.primary}
+              trackColor={renderTrack ? togetherColors.progressTrack : colors.surfaceMuted} />
           </View>
         )}
       </View>
       {!!session.error && (
         <View style={styles.sessionError}>
-          <AppText color={colors.danger} accessibilityRole="alert">
+          <AppText color={palette.danger} accessibilityRole="alert">
             {session.error}
           </AppText>
           {session.phase === 'ready' && (
             <Pressable accessibilityRole="button" onPress={() => begin(restore ? 0 : COUNTDOWN_MS)}>
-              <AppText color={colors.primaryInk}>다시 시작</AppText>
+              <AppText color={palette.primaryInk}>다시 시작</AppText>
             </Pressable>
           )}
         </View>
@@ -386,16 +389,16 @@ export function RunningScreen({
           )}
         </View>
       )}
-      <View style={[styles.controlDock, { paddingBottom: insets.bottom + 16 }]}>
+      <View style={[styles.controlDock, renderTrack && styles.togetherDock, { paddingBottom: insets.bottom + 16 }]}>
         <View style={styles.dockStatus}>
           {locked ? (
-            <AppText variant="caption" color={colors.textMuted}>
+            <AppText variant="caption" color={palette.textMuted}>
               터치 잠금 중 · 달리기는 계속 기록돼요
             </AppText>
           ) : session.gpsStatus === 'denied' || session.gpsStatus === 'error' ? (
             <>
-              <MapPinOff size={14} color={colors.danger} />
-              <AppText variant="caption" color={colors.danger}>
+              <MapPinOff size={14} color={palette.danger} />
+              <AppText variant="caption" color={palette.danger}>
                 {session.gpsStatus === 'denied'
                   ? '위치 권한을 확인해 주세요'
                   : 'GPS 신호를 확인하고 있어요'}
@@ -403,8 +406,8 @@ export function RunningScreen({
             </>
           ) : (
             <>
-              <Timer size={14} color={colors.textMuted} />
-              <AppText variant="caption" color={colors.textMuted}>
+              <Timer size={14} color={palette.textMuted} />
+              <AppText variant="caption" color={palette.textMuted}>
                 {paused
                   ? '준비되면 다시 이어 달려요'
                   : '화면을 꺼도 달리기는 계속 기록돼요'}
@@ -425,10 +428,12 @@ export function RunningScreen({
               onAccessibilityTap={() => setLocked(false)}
               delayLongPress={800}
               onLongPress={() => setLocked(false)}
-              style={({ pressed }) => [styles.unlock, pressed && styles.unlockPressed]}
+              style={({ pressed }) => [styles.unlock, {
+                backgroundColor: pressed ? palette.primaryBorder : palette.primarySoft,
+              }]}
             >
-              <LockOpen size={20} color={colors.primaryInk} />
-              <AppText variant="subheading" color={colors.primaryInk}>
+              <LockOpen size={20} color={palette.primaryInk} />
+              <AppText variant="subheading" color={palette.primaryInk}>
                 길게 눌러 잠금 해제
               </AppText>
             </Pressable>
@@ -444,6 +449,7 @@ export function RunningScreen({
               />
               <Button
                 icon={Play}
+                palette={renderTrack ? togetherColors : undefined}
                 label="계속 달리기"
                 disabled={session.busy}
                 onPress={session.resume}
@@ -454,6 +460,7 @@ export function RunningScreen({
             <>
               <Button
                 icon={Pause}
+                palette={renderTrack ? togetherColors : undefined}
                 label={session.phase === 'ready' ? '달리기 준비 중' : '일시정지'}
                 disabled={session.phase !== 'running' || session.busy}
                 onPress={session.pause}
@@ -474,11 +481,11 @@ export function RunningScreen({
         </View>
       </View>
       {countdown > 0 && (
-        <View style={styles.countdownOverlay}>
-          <AppText style={styles.countdownText} color={colors.textOnPrimary}>
+        <View style={[styles.countdownOverlay, {backgroundColor: palette.primary}]}>
+          <AppText style={styles.countdownText} color={palette.textOnPrimary}>
             {countdown}
           </AppText>
-          <AppText variant="subheading" color={colors.textOnPrimary}>
+          <AppText variant="subheading" color={palette.textOnPrimary}>
             {t('run.countdown')}
           </AppText>
         </View>
@@ -579,6 +586,7 @@ function getGoalProgress(
 const styles = StyleSheet.create({
   contextTitle: { flex: 1, textAlign: 'right' },
   screen: { flex: 1, backgroundColor: colors.sky },
+  togetherScreen: { backgroundColor: togetherColors.background },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -591,9 +599,7 @@ const styles = StyleSheet.create({
     width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: colors.primary,
   },
-  pausedDot: { backgroundColor: colors.accent },
   stats: {
     backgroundColor: colors.surface,
     paddingHorizontal: 20,
@@ -665,6 +671,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 14,
   },
+  togetherDock: {
+    borderTopLeftRadius: 0,
+    borderTopRightRadius: 0,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: togetherColors.border,
+  },
   dockStatus: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -677,13 +689,11 @@ const styles = StyleSheet.create({
   lockBadge: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   unlock: {
     flex: 1, minHeight: 56, flexDirection: 'row', alignItems: 'center',
-    justifyContent: 'center', gap: 8, borderRadius: 14, backgroundColor: colors.primarySoft,
+    justifyContent: 'center', gap: 8, borderRadius: 14,
   },
-  unlockPressed: { backgroundColor: colors.primaryBorder },
   sessionError: { paddingHorizontal: 20, paddingTop: 10 },
   countdownOverlay: {
     ...StyleSheet.absoluteFill,
-    backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,

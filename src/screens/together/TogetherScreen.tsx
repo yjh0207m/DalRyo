@@ -22,7 +22,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react-native';
-import { AppText, Badge, Button, Card, IconButton } from '../../components/ui';
+import { AppText, Badge, Button, IconButton } from '../../components/ui';
 import { usePostAuthor } from '../../hooks/usePostAuthor';
 import {
   activeRoomId,
@@ -54,7 +54,7 @@ import {
   formatDuration,
   formatPace,
 } from '../../utils/pace';
-import { colors, fonts, spacing } from '../../theme';
+import { togetherColors as colors, fonts, spacing, typography } from '../../theme';
 type Props = {
   user: UserDocument;
   character: CharacterDocument;
@@ -281,6 +281,7 @@ export function TogetherScreen({
       return (
         <CompletedRunScreen
           run={savedRun}
+          together
           before={startSnapshot.current}
           character={character}
           onPosted={onPosted}
@@ -303,39 +304,47 @@ export function TogetherScreen({
       const average = calculateAveragePace(result.durationSec, result.distanceKm);
       return (
         <SafeAreaView style={styles.spectator}>
-          <StatusBar barStyle="dark-content" backgroundColor={colors.sky} />
+          <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
           <View style={styles.spectatorHeader}>
             <IconButton icon={ChevronLeft} variant="plain" accessibilityLabel="뒤로" disabled={busy} onPress={back} />
             <AppText variant="subheading">같이 달리기</AppText>
           </View>
-          <Card style={styles.gap}>
-            <AppText variant="subheading" color={colors.primaryInk}>
-              {reachedGoal ? '완주했어요!' : '내 달리기를 마쳤어요'}
-            </AppText>
-            <AppText variant="heading">{result.distanceKm.toFixed(2)} km</AppText>
-            <View style={styles.spectatorStats}>
-              {[
-                ['시간', formatDuration(result.durationSec)],
-                ['현재 페이스', '—'],
-                ['평균 페이스', average ? formatPace(average) : '—'],
-                ['칼로리', String(result.calories)],
-              ].map(([label, value]) => (
-                <View key={label} style={styles.spectatorStat}>
-                  <AppText variant="caption" align="center" color={colors.textMuted}>{label}</AppText>
-                  <AppText variant="subheading" align="center">{value}</AppText>
-                </View>
-              ))}
+          <ScrollView contentContainerStyle={styles.spectatorBody}>
+            <View style={styles.spectatorSummary}>
+              <AppText variant="label" color={reachedGoal ? colors.success : colors.textMuted}>
+                {reachedGoal ? '완주했어요!' : '내 달리기를 마쳤어요'}
+              </AppText>
+              <View style={styles.spectatorDistance}>
+                <AppText style={styles.spectatorDistanceNumber} numberOfLines={1} adjustsFontSizeToFit>
+                  {result.distanceKm.toFixed(2)}
+                </AppText>
+                <AppText variant="heading" color={colors.primaryInk}>km</AppText>
+              </View>
+              <View style={styles.spectatorStats}>
+                {[
+                  ['시간', formatDuration(result.durationSec)],
+                  ['평균 페이스', average ? `${formatPace(average)} /km` : '—'],
+                  ['칼로리', `${result.calories} kcal`],
+                ].map(([label, value]) => (
+                  <View key={label} style={styles.spectatorStat}>
+                    <AppText variant="label" color={colors.textMuted}>{label}</AppText>
+                    <AppText variant="subheading" numberOfLines={1} adjustsFontSizeToFit>{value}</AppText>
+                  </View>
+                ))}
+              </View>
             </View>
-          </Card>
-          <TogetherTrack members={visibleMembers} uid={user.uid} ownProfile={user} character={character}
-            goalKm={activeGoal} syncError={status === 'error'}
-            own={{ current_km: result.distanceKm, pace_sec: average, state: 'finished' }} />
-          <AppText variant="caption" align="center" color={colors.textMuted}>
-            {friendsRunning ? '친구의 달리기를 보고 있어요' : room ? '같이 달리기가 끝났어요' : '방 상태를 확인하고 있어요'}
-          </AppText>
-          {!savedRun && <AppText variant="caption" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>}
-          {(savedRun || localRunId) && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
-          {!savedRun && !busy && <Button label={retryLabel} variant="ghost" onPress={() => save(result)} />}
+            <TogetherTrack members={visibleMembers} uid={user.uid} ownProfile={user} character={character}
+              goalKm={activeGoal} syncError={status === 'error'} embedded
+              own={{ current_km: result.distanceKm, pace_sec: average, state: 'finished' }} />
+            <View style={styles.spectatorActions}>
+              <AppText variant="caption" color={colors.textMuted}>
+                {friendsRunning ? '친구의 달리기를 보고 있어요' : room ? '같이 달리기가 끝났어요' : '방 상태를 확인하고 있어요'}
+              </AppText>
+              {!savedRun && <AppText variant="caption" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>}
+              {(savedRun || localRunId) && <Button palette={colors} label="내 기록 보기" onPress={() => setShowRecord(true)} />}
+              {!savedRun && !busy && <Button palette={colors} label={retryLabel} variant="ghost" onPress={() => save(result)} />}
+            </View>
+          </ScrollView>
         </SafeAreaView>
       );
     }
@@ -348,15 +357,15 @@ export function TogetherScreen({
         {busy && <ActivityIndicator color={colors.primary} />}
         <AppText variant="subheading">같이 달린 기록 저장</AppText>
         <AppText align="center" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>
-        {!!localRunId && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
+        {!!localRunId && <Button palette={colors} label="내 기록 보기" onPress={() => setShowRecord(true)} />}
         {error && (
           <>
-            <Button
+            <Button palette={colors}
               label={retryLabel}
               disabled={busy}
               onPress={() => save(result)}
             />
-            <Button label="나가기" variant="ghost" onPress={onBack}/>
+            <Button palette={colors} label="나가기" variant="ghost" onPress={onBack}/>
           </>
         )}
       </SafeAreaView>
@@ -393,15 +402,18 @@ export function TogetherScreen({
   const me = visibleMembers.find(member => member.uid === user.uid);
   if (observing && room && me) {
     return <SafeAreaView style={styles.spectator}>
+      <StatusBar barStyle="dark-content" backgroundColor={colors.background} />
       <View style={styles.spectatorHeader}>
         <IconButton icon={ChevronLeft} variant="plain" accessibilityLabel="뒤로" onPress={() => setObserving(false)} />
         <AppText variant="subheading">{room.title}</AppText>
       </View>
-      <TogetherTrack members={visibleMembers} uid={user.uid} ownProfile={user} character={character}
-        goalKm={room.goal_km} syncError={status === 'error'} own={me} />
-      <AppText variant="caption" align="center" color={colors.textMuted}>
-        {friendsRunning ? '친구의 달리기를 보고 있어요' : '같이 달리기가 끝났어요'}
-      </AppText>
+      <ScrollView contentContainerStyle={styles.spectatorBody}>
+        <TogetherTrack members={visibleMembers} uid={user.uid} ownProfile={user} character={character}
+          goalKm={room.goal_km} syncError={status === 'error'} own={me} embedded />
+        <AppText variant="caption" color={colors.textMuted}>
+          {friendsRunning ? '친구의 달리기를 보고 있어요' : '같이 달리기가 끝났어요'}
+        </AppText>
+      </ScrollView>
     </SafeAreaView>;
   }
   const friendById = new Map(friends.map(friend => [friend.uid, friend]));
@@ -423,7 +435,7 @@ export function TogetherScreen({
 
   if (room && waiting && host && !picking) {
     footer = (
-      <Button
+      <Button palette={colors}
         label="함께 달리기 시작"
         icon={Footprints}
         disabled={busy}
@@ -431,10 +443,10 @@ export function TogetherScreen({
       />
     );
   } else if (room?.status === 'running' && me?.state === 'finished') {
-    footer = <Button label="친구 달리기 보기" icon={Footprints} onPress={() => setObserving(true)} />;
+    footer = <Button palette={colors} label="친구 달리기 보기" icon={Footprints} onPress={() => setObserving(true)} />;
   } else if (room?.status === 'running' && me && me.state !== 'finished') {
     footer = (
-      <Button
+      <Button palette={colors}
         label="달리기 참여"
         icon={Footprints}
         disabled={busy}
@@ -458,7 +470,7 @@ export function TogetherScreen({
     );
   } else if (!roomId && status === 'success' && friends.length > 0) {
     footer = (
-      <Button
+      <Button palette={colors}
         label={requestLabel}
         icon={UserPlus}
         disabled={busy || !selected.length || !title.trim() || !validGoal}
@@ -487,7 +499,7 @@ export function TogetherScreen({
         />
         <View style={styles.grow} />
         {room && (
-          <Button
+          <Button palette={colors}
             label="나가기"
             size="md"
             variant="ghost"
@@ -508,7 +520,7 @@ export function TogetherScreen({
             <View style={styles.hero}>
               <TrackMark />
               <View style={styles.heroTop}>
-                <Badge
+                <Badge palette={colors}
                   label={ROOM_STATUS[room.status]}
                   tone={waiting ? 'warm' : 'onSoft'}
                 />
@@ -561,7 +573,7 @@ export function TogetherScreen({
             <ActivityIndicator color={colors.primaryAction} />
           )}
           {status === 'error' && (
-            <Button
+            <Button palette={colors}
               label="다시 불러오기"
               variant="secondary"
               size="md"
@@ -659,7 +671,7 @@ export function TogetherScreen({
                       <>
                         <View style={styles.sectionHeading}>
                           <AppText variant="heading">친구 더 부르기</AppText>
-                          <Button
+                          <Button palette={colors}
                             label="취소"
                             size="md"
                             variant="ghost"
@@ -677,7 +689,7 @@ export function TogetherScreen({
                           onChange={setSelected}
                           disabled={busy}
                         />
-                        <Button
+                        <Button palette={colors}
                           label={requestLabel}
                           size="md"
                           icon={UserPlus}
@@ -690,7 +702,7 @@ export function TogetherScreen({
                     ) : (
                       available.length > 0 &&
                       inviteLimit > 0 && (
-                        <Button
+                        <Button palette={colors}
                           label="친구 더 부르기"
                           size="md"
                           icon={UserPlus}
@@ -717,7 +729,7 @@ export function TogetherScreen({
                 <View style={styles.section}>
                   <View style={styles.sectionHeading}>
                     <AppText variant="heading">받은 요청</AppText>
-                    <Badge label={`${invites.length}개`} tone="warm" />
+                    <Badge palette={colors} label={`${invites.length}개`} tone="warm" />
                   </View>
                   {invites.map(invite => (
                     <InviteRow
@@ -831,7 +843,9 @@ const ROOM_STATUS = {
 function memberStatus(member: RoomMember, waiting: boolean, goalKm: number) {
   if (waiting) return ['참가 완료', colors.primaryInk] as const;
   if (member.state === 'finished')
-    return [member.current_km >= goalKm ? '완주' : '기록 종료', colors.primaryInk] as const;
+    return member.current_km >= goalKm
+      ? ['완주', colors.success] as const
+      : ['기록 종료', colors.textMuted] as const;
   if (member.state === 'paused') return ['일시정지', colors.accentInk] as const;
   return ['달리는 중', colors.primaryInk] as const;
 }
@@ -955,14 +969,14 @@ function InviteRow({
         detail={`${invite.title} · ${invite.goal_km} km · ${invite.member_count}명 참가`}
       />
       <View style={styles.inviteActions}>
-        <Button
+        <Button palette={colors}
           label="거절"
           size="md"
           variant="ghost"
           disabled={disabled}
           onPress={onDecline}
         />
-        <Button
+        <Button palette={colors}
           label="참가하기"
           size="md"
           variant="secondary"
@@ -1073,7 +1087,7 @@ const styles = StyleSheet.create({
   content: { gap: spacing.xxl, paddingBottom: spacing.xxl },
   feedback: { marginHorizontal: spacing.xl },
   hero: {
-    backgroundColor: colors.primarySoft,
+    backgroundColor: colors.secondarySoft,
     paddingHorizontal: spacing.xl,
     paddingVertical: spacing.xxl,
     gap: spacing.sm,
@@ -1186,7 +1200,7 @@ const styles = StyleSheet.create({
     marginHorizontal: -spacing.sm,
     borderRadius: 12,
   },
-  friendSelected: { backgroundColor: colors.background },
+  friendSelected: { backgroundColor: colors.primarySoft },
   runnerRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1196,7 +1210,7 @@ const styles = StyleSheet.create({
   },
   rank: { minWidth: 18, textAlign: 'center' },
   invite: {
-    backgroundColor: colors.background,
+    backgroundColor: colors.surfaceMuted,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: 16,
@@ -1221,19 +1235,25 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryAction,
     borderColor: colors.primaryAction,
   },
-  gap: { gap: 10 },
   pending: { backgroundColor: colors.accentSoft, paddingVertical: spacing.lg },
 
   spectator: {
     flex: 1,
-    backgroundColor: colors.sky,
-    paddingHorizontal: 16,
-    paddingBottom: 12,
-    gap: 10,
+    backgroundColor: colors.background,
   },
-  spectatorHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  spectatorStats: { flexDirection: 'row', gap: 4 },
-  spectatorStat: { flex: 1, gap: 4 },
+  spectatorHeader: {
+    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm,
+  },
+  spectatorBody: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xl, gap: spacing.lg },
+  spectatorSummary: {
+    gap: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.lg,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
+  },
+  spectatorDistance: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+  spectatorDistanceNumber: { ...typography.display, flexShrink: 1, fontVariant: ['tabular-nums'] },
+  spectatorStats: { flexDirection: 'row', gap: spacing.md },
+  spectatorStat: { flex: 1, minWidth: 0, gap: spacing.xs },
+  spectatorActions: { gap: spacing.sm },
   center: {
     flex: 1,
     backgroundColor: colors.background,
