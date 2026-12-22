@@ -34,9 +34,13 @@ export type RoomMember = {
   profile_image: string | null;
   current_km: number;
   pace_sec: number;
+  duration_sec?: number;
   state: 'active' | 'paused' | 'finished' | 'left';
   updatedAtMs: number;
 };
+function timestampMs(value: unknown) {
+  return (value as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+}
 export async function roomRequest<T>(
   action: string,
   input: Record<string, unknown> = {},
@@ -72,17 +76,13 @@ export function watchRoom(
               ({
                 ...doc.data(),
                 uid: doc.id,
-                updatedAtMs:
-                  (
-                    doc.get('updated_at') as
-                      | { toMillis?: () => number }
-                      | undefined
-                  )?.toMillis?.() ?? 0,
-              } as RoomMember),
+                updatedAtMs: timestampMs(doc.get('updated_at')),
+                joinedAtMs: timestampMs(doc.get('joined_at')),
+              } as RoomMember & { joinedAtMs: number }),
           )
           .filter(m => m.state !== 'left')
           .sort(
-            (x, y) => y.current_km - x.current_km || x.uid.localeCompare(y.uid),
+            (x, y) => x.joinedAtMs - y.joinedAtMs || x.uid.localeCompare(y.uid),
           ),
       ),
     onError,

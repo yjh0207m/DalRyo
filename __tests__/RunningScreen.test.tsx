@@ -153,6 +153,19 @@ test('touch lock removes manual run controls until the runner holds unlock', asy
   expect(buttons('달리기 그만두기').length).toBeGreaterThan(0);
   expect(tree.root.findAll(node => node.props.onPress === mockSession.pause).length).toBeGreaterThan(0);
 });
+
+test('group running highlights live pace and saves calories for the finish screen', async () => {
+  mockSession.cadenceSpm = 172;
+  await act(async () => {
+    tree = Renderer.create(screen({renderTrack: () => null}));
+  });
+  const summary = tree.root.findAllByProps({testID: 'together-run-metrics'}).at(-1)!;
+  const labels = summary.findAllByType(Text).map(node => node.props.children);
+  expect(labels.filter(label => typeof label === 'string')).toEqual(expect.arrayContaining([
+    '달린 거리', '현재 페이스', '시간', '평균 페이스', '케이던스',
+  ]));
+  expect(labels).not.toContain('칼로리');
+});
 test.each([
   [6, '10\'00"'],
   [12, '5\'00"'],

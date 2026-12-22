@@ -1,15 +1,17 @@
 import React from 'react';
-import { Image, View as MockView } from 'react-native';
+import { Image, Text, View as MockView } from 'react-native';
 import Renderer, { act } from 'react-test-renderer';
 import { TogetherScreen } from '../src/screens/together/TogetherScreen';
 import type { CharacterDocument } from '../src/types/character.types';
 import type { UserDocument } from '../src/types/user.types';
-import type { RoomFriend, RoomInvite } from '../src/services/room.service';
+import type { RoomFriend, RoomInvite, RoomMember, TogetherRoom } from '../src/services/room.service';
 let mockPeer = false;
 let mockRoomState = 'running';
 let mockOwnState = 'active';
 let mockPeerAge = 0;
 let mockRoomId: string | null = 'room-one';
+let mockUpdateRoom: (room: Partial<TogetherRoom>) => void;
+let mockUpdateMembers: (members: RoomMember[]) => void;
 const mockRequest = jest.fn(
   async (
     ..._args: unknown[]
@@ -40,7 +42,7 @@ jest.mock('../src/services/room.service', () => ({
     next: (r: unknown) => void,
     members: (r: unknown) => void,
   ) => {
-    next({
+    const room = {
       room_id: 'room-one',
       title: 'Friend run',
       status: mockRoomState,
@@ -48,7 +50,10 @@ jest.mock('../src/services/room.service', () => ({
       goal_km: 5,
       member_count: mockPeer ? 2 : 1,
       capacity: 2,
-    });
+    };
+    mockUpdateRoom = updated => next({...room, ...updated});
+    mockUpdateMembers = members;
+    next(room);
     members([
       {
         uid: 'me',
@@ -120,6 +125,11 @@ jest.mock('lucide-react-native', () => ({
   UserRound: () => null,
   Users: () => null,
 }));
+function screenTexts(tree: Renderer.ReactTestRenderer) {
+  return tree.root.findAllByType(Text).map(node =>
+    [node.props.children].flat().filter(part => typeof part === 'string' || typeof part === 'number').join(''),
+  );
+}
 test('a group completion keeps the start snapshot even after live profile updates', async () => {
   const user = {
     uid: 'me',
@@ -201,8 +211,8 @@ test('on reaching the goal, the finished runner can keep watching the actual pee
         route: [],
       }),
     );
-    expect(JSON.stringify(tree.toJSON())).toContain(
-      '친구의 달리기를 보고 있어요',
+    expect(screenTexts(tree)).toContain(
+      '아직 달리는 친구 1명',
     );
     expect(
       tree.root
@@ -259,6 +269,49 @@ test('the lobby renders the host and participant photos already present on the r
     mockRoomState = 'running';
     mockPeer = false;
     await act(() => tree.unmount());
+  }
+});
+
+test('a finisher sees several remaining distances and then the group times', async () => {
+  const user = {uid: 'me', total_km: 0, weight_kg: 60} as UserDocument;
+  const character = {stage: 'baby', character_type: 'rabbit'} as CharacterDocument;
+  const members: RoomMember[] = [
+    {uid:'me',display_name:'나',profile_image:null,current_km:10,pace_sec:340,state:'finished',updatedAtMs:Date.now()},
+    {uid:'min',display_name:'민수',profile_image:null,current_km:9.28,pace_sec:362,state:'active',updatedAtMs:Date.now()},
+    {uid:'ji',display_name:'지우',profile_image:null,current_km:10,pace_sec:332,state:'finished',duration_sec:3320,updatedAtMs:Date.now()},
+    {uid:'ha',display_name:'하린',profile_image:null,current_km:8.54,pace_sec:382,state:'active',updatedAtMs:Date.now()},
+  ];
+  let tree!: Renderer.ReactTestRenderer;
+  try {
+    await act(async () => {
+      tree = Renderer.create(<TogetherScreen user={user} character={character} onBack={jest.fn()} />);
+    });
+    await act(() => mockUpdateRoom({goal_km:10, member_count:4}));
+    await act(() => tree.root.findByProps({label:'달리기 참여'}).props.onPress());
+    await act(async () => {
+      mockUpdateMembers(members);
+      await mockRunning.mock.calls.at(-1)![0].onFinish({
+        startedAt:new Date(), distanceKm:10, durationSec:3400, avgSpeedKmh:10.6, avgCadenceSpm:171, calories:600, route:[],
+      });
+    });
+    const watching = screenTexts(tree);
+    expect(watching).toContain('아직 달리는 친구 2명');
+    expect(watching).toContain('720');
+    expect(watching).toContain('1.46');
+    expect(watching).toContain('칼로리');
+    expect(watching).toContain('56:40');
+    await act(() => {
+      mockUpdateMembers(members.map(member => member.state === 'finished' ? member : {
+        ...member, state:'finished', current_km:10, duration_sec:3620,
+      }));
+      mockUpdateRoom({status:'finished', goal_km:10, member_count:4});
+    });
+    const complete = screenTexts(tree);
+    expect(complete).toContain('4명 완주');
+    expect(complete).toContain('1:00:20');
+    expect(complete).not.toContain('아직 달리는 친구 2명');
+  } finally {
+    await act(() => tree?.unmount());
   }
 });
 

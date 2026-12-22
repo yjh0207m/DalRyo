@@ -60,7 +60,14 @@ export async function uploadPendingRun(uid: string, id: string): Promise<RunDocu
     }));
     if (context.roomId) {
       if (auth().currentUser?.uid !== uid) throw new Error('기록을 시작한 계정으로 로그인해 주세요.');
-      try {await boundedUpload(roomRequest('finish', {roomId: context.roomId, km: result.distanceKm, pace: calculateAveragePace(result.durationSec, result.distanceKm)}));}
+      try {
+        await boundedUpload(roomRequest('finish', {
+          roomId: context.roomId,
+          km: run.distance_km,
+          pace: calculateAveragePace(run.duration_sec, run.distance_km),
+          durationSec: run.duration_sec,
+        }));
+      }
       catch (error) {
         // A room may already be closed/left. Never resurrect it to publish progress.
         const code = String((error as {code?: string}).code);

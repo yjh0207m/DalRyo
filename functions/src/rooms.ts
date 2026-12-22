@@ -405,20 +405,24 @@ export const roomAction = onCall(
             tx.update(roomRef, changes);
           } else {
             const km = Number(input.km),
-              pace = Number(input.pace);
+              pace = Number(input.pace),
+              duration = input.durationSec;
             if (
               !Number.isFinite(km) ||
               km < 0 ||
               km > 100 ||
               !Number.isFinite(pace) ||
               pace < 0 ||
-              pace > 86400
+              pace > 86400 ||
+              (duration !== undefined &&
+                (!Number.isInteger(duration) || duration < 1 || duration > 86400))
             )
               throw new Error('진행 기록을 확인해 주세요.');
             tx.update(memberRef, {
               state: 'finished',
               current_km: Math.max(member.current_km, km),
               pace_sec: pace,
+              ...(duration !== undefined ? { duration_sec: duration } : {}),
               updated_at: now(),
             });
             const done = remaining.every(

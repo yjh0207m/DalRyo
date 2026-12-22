@@ -23,6 +23,7 @@ import {
   ProgressBar,
 } from '../../components/ui';
 import { useRunSession, type RunResult } from '../../hooks/useRunSession';
+import { formatTogetherDuration, TogetherRunMetrics } from '../together/TogetherRunMetrics';
 import {
   colors,
   fonts,
@@ -142,6 +143,15 @@ export function RunningScreen({
   const motion =
     session.phase === 'running' ? getMotion(session.speedKmh) : 'rest';
   const paused = session.phase === 'paused';
+  const currentPaceValue = currentPaceSec > 0
+    ? formatPace(currentPaceSec)
+    : paused || session.phase !== 'running'
+    ? '—'
+    : session.gpsStatus === 'denied'
+    ? '위치 꺼짐'
+    : session.gpsStatus === 'error'
+    ? '위치 확인 중'
+    : '측정 중';
   const latestProgress = useRef({
     onProgress,
     km: session.distanceKm,
@@ -233,7 +243,7 @@ export function RunningScreen({
         backgroundColor={countdown > 0 ? colors.primary : colors.surface}
       />
       <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <View style={styles.statusLabel}>
+        {renderTrack ? <View style={styles.togetherHeaderSpace} /> : <View style={styles.statusLabel}>
           <View style={[styles.statusDot, {backgroundColor: paused ? colors.accent : colors.primary}]} />
           <AppText
             variant="label"
@@ -241,11 +251,12 @@ export function RunningScreen({
           >
             {statusText}
           </AppText>
-        </View>
-        <Badge
-          label={getGoalLabel(goalType, goalValue)}
-          tone={paused ? 'warm' : 'brand'}
-        />
+        </View>}
+        {renderTrack ? (
+          <AppText variant="subheading">{contextLabel ?? '같이 달리기'}</AppText>
+        ) : (
+          <Badge label={getGoalLabel(goalType, goalValue)} tone={paused ? 'warm' : 'brand'} />
+        )}
         {locked ? (
           <View style={styles.lockBadge} accessible accessibilityLabel="터치 잠금 중">
             <Lock size={20} color={colors.primaryInk} />
@@ -260,7 +271,23 @@ export function RunningScreen({
           />
         )}
       </View>
-      <View style={[styles.stats, compact && styles.compactStats]}>
+      {renderTrack ? (
+        <View style={styles.togetherStats}>
+          <View style={styles.statusLabel}>
+            <View style={[styles.statusDot, {backgroundColor: paused ? colors.accent : colors.primary}]} />
+            <AppText variant="label" color={paused ? colors.accentInk : colors.primaryInk}>{statusText}</AppText>
+          </View>
+          <TogetherRunMetrics
+            distanceKm={session.distanceKm}
+            highlight={{ label: '현재 페이스', value: currentPaceValue, unit: currentPaceSec > 0 ? '/km' : undefined }}
+            metrics={[
+              { label: '시간', value: formatTogetherDuration(session.elapsedSec) },
+              { label: '평균 페이스', value: paceSec > 0 ? formatPace(paceSec) : '—', unit: paceSec > 0 ? '/km' : undefined },
+              { label: '케이던스', value: cadence ? String(cadence) : '—', unit: cadence ? 'spm' : undefined },
+            ]}
+          />
+        </View>
+      ) : <View style={[styles.stats, compact && styles.compactStats]}>
         <View style={styles.cardHeading}>
           <AppText variant="label" color={colors.textMuted}>
             달린 거리
@@ -294,17 +321,7 @@ export function RunningScreen({
           />
           <Stat
             label="현재 페이스"
-            value={
-              currentPaceSec > 0
-                ? formatPace(currentPaceSec)
-                : paused || session.phase !== 'running'
-                ? '—'
-                : session.gpsStatus === 'denied'
-                ? '위치 꺼짐'
-                : session.gpsStatus === 'error'
-                ? '위치 확인 중'
-                : '측정 중'
-            }
+            value={currentPaceValue}
             unit={currentPaceSec > 0 ? '/km' : undefined}
           />
           <Stat
@@ -333,7 +350,7 @@ export function RunningScreen({
               trackColor={colors.progressTrack} />
           </View>
         )}
-      </View>
+      </View>}
       {!!session.error && (
         <View style={styles.sessionError}>
           <AppText color={colors.danger} accessibilityRole="alert">
@@ -590,6 +607,8 @@ const styles = themedStyles(() => ({
   contextTitle: { flex: 1, textAlign: 'right' },
   screen: { flex: 1, backgroundColor: colors.sky },
   togetherScreen: { backgroundColor: colors.background },
+  togetherHeaderSpace: { width: 44 },
+  togetherStats: { paddingHorizontal: 20, paddingTop: 12, gap: 8 },
   header: {
     flexDirection: 'row',
     alignItems: 'center',

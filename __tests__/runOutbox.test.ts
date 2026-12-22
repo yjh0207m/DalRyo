@@ -66,3 +66,9 @@ test('closed rooms do not block an already saved private run, transient errors r
  await expect(uploadPendingRun('owner',id)).rejects.toMatchObject({code:'functions/unavailable'});expect(await pendingRuns('owner')).toHaveLength(1);
  mockRoom.mockRejectedValueOnce({code:'functions/not-found'});await uploadPendingRun('owner',id);expect(await pendingRuns('owner')).toHaveLength(0);
 });
+test('a group finish publishes the saved duration alongside average pace',async()=>{
+ const id=await queueRun({...context,roomId:'group'},result);
+ mockSave.mockResolvedValueOnce({run_id:id,distance_km:0.01,duration_sec:10});
+ await uploadPendingRun('owner',id);
+ expect(mockRoom).toHaveBeenCalledWith('finish',{roomId:'group',km:0.01,pace:1000,durationSec:10});
+});

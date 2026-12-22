@@ -193,8 +193,10 @@ async function call(user, action, data = {}, name = 'socialAction') {
       await assert.rejects(updateDoc(doc(client,`together_rooms/room-one/members/${b.uid}`),{...progress,state:'finished'}));
     });
     await test('finish is idempotent, late updates cannot resurrect, host leaving closes the room',async()=>{
-      await roomCall(b,'finish',{roomId:'room-one',km:1.2,pace:340});
-      await roomCall(b,'finish',{roomId:'room-one',km:1.2,pace:340});
+      await assert.rejects(roomCall(b,'finish',{roomId:'room-one',km:1.2,pace:340,durationSec:0}),{code:'INVALID_ARGUMENT'});
+      await roomCall(b,'finish',{roomId:'room-one',km:1.2,pace:340,durationSec:408});
+      await roomCall(b,'finish',{roomId:'room-one',km:1.2,pace:340,durationSec:409});
+      assert.equal((await read(`together_rooms/room-one/members/${b.uid}`)).duration_sec,408);
       const client=env.authenticatedContext(b.uid).firestore();
       await assert.rejects(updateDoc(doc(client,`together_rooms/room-one/members/${b.uid}`),{current_km:1.3,pace_sec:300,state:'active',updated_at:serverTimestamp()}));
       await roomCall(a,'leave',{roomId:'room-one'});await roomCall(a,'leave',{roomId:'room-one'});

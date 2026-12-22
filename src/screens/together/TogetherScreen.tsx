@@ -40,6 +40,8 @@ import { queueRun, uploadPendingRun } from '../../services/runOutbox.service';
 import { describePendingRun } from '../../services/run.service';
 import type { RunContext, RunSessionSnapshot } from '../../types/runSession';
 import { TogetherTrack } from './TogetherTrack';
+import { TogetherRunMetrics } from './TogetherRunMetrics';
+import { finishTime, TogetherResults } from './TogetherResults';
 import { RunnerAvatar } from './RunnerAvatar';
 import { RunningScreen } from '../run/RunningScreen';
 import { CompletedRunScreen } from '../run/CompletedRunScreen';
@@ -51,10 +53,9 @@ import type { CharacterDocument } from '../../types/character.types';
 import type { UserDocument } from '../../types/user.types';
 import {
   calculateAveragePace,
-  formatDuration,
   formatPace,
 } from '../../utils/pace';
-import { colors, fonts, spacing, themedStyles, statusBarStyle, typography } from '../../theme';
+import { colors, fonts, spacing, themedStyles, statusBarStyle } from '../../theme';
 type Props = {
   user: UserDocument;
   character: CharacterDocument;
@@ -286,7 +287,7 @@ export function TogetherScreen({
           onPosted={onPosted}
           onClose={() => {
             setShowRecord(false);
-            if (!friendsRunning) {
+              if (!keepTrack) {
               if (restore) {
                 onBack();
                 return;
@@ -301,49 +302,39 @@ export function TogetherScreen({
     }
     if (activeGoal && keepTrack) {
       const average = calculateAveragePace(result.durationSec, result.distanceKm);
+      const own = {
+        display_name: '나',
+        current_km: result.distanceKm,
+        duration_sec: result.durationSec,
+        pace_sec: average,
+        state: 'finished' as const,
+      };
+      const allFinished = reachedGoal && room?.status === 'finished' &&
+        visibleMembers.every(member => member.uid === user.uid || (member.state === 'finished' && member.current_km >= activeGoal));
       return (
         <SafeAreaView style={styles.spectator}>
           <StatusBar barStyle={statusBarStyle()} backgroundColor={colors.background} />
           <View style={styles.spectatorHeader}>
             <IconButton icon={ChevronLeft} variant="plain" accessibilityLabel="뒤로" disabled={busy} onPress={back} />
-            <AppText variant="heading">같이 달리기</AppText>
+            <AppText variant="subheading">같이 달리기</AppText>
+            <View style={styles.spectatorHeaderSpace} />
           </View>
-          <ScrollView contentContainerStyle={styles.spectatorBody}>
+          <ScrollView nestedScrollEnabled contentContainerStyle={styles.spectatorBody}>
             <View style={styles.spectatorSummary}>
               <AppText variant="label" color={reachedGoal ? colors.success : colors.textMuted}>
-                {reachedGoal ? '완주했어요!' : '내 달리기를 마쳤어요'}
+                {allFinished ? `${visibleMembers.filter(member => member.uid !== user.uid).length + 1}명 완주` : reachedGoal ? '내 기록 완료' : '내 달리기를 마쳤어요'}
               </AppText>
-              <View style={styles.spectatorDistance}>
-                <AppText style={styles.spectatorDistanceNumber} numberOfLines={1} adjustsFontSizeToFit>
-                  {result.distanceKm.toFixed(2)}
-                </AppText>
-                <AppText variant="heading" color={colors.primaryInk}>km</AppText>
-              </View>
-              <View style={styles.spectatorStats}>
-                {[
-                  ['시간', formatDuration(result.durationSec)],
-                  ['평균 페이스', average ? `${formatPace(average)} /km` : '—'],
-                  ['칼로리', `${result.calories} kcal`],
-                ].map(([label, value]) => (
-                  <View key={label} style={styles.spectatorStat}>
-                    <AppText variant="label" color={colors.textMuted}>{label}</AppText>
-                    <AppText variant="subheading" numberOfLines={1} adjustsFontSizeToFit>{value}</AppText>
-                  </View>
-                ))}
-              </View>
+              <FinishedMetrics own={own} reachedGoal={reachedGoal} cadence={result.avgCadenceSpm} calories={result.calories} />
             </View>
             <TogetherTrack members={visibleMembers} uid={user.uid} ownProfile={user} character={character}
-              goalKm={activeGoal} syncError={status === 'error'} embedded
-              own={{ current_km: result.distanceKm, pace_sec: average, state: 'finished' }} />
-            <View style={styles.spectatorActions}>
-              <AppText variant="caption" color={colors.textMuted}>
-                {friendsRunning ? '친구의 달리기를 보고 있어요' : room ? '같이 달리기가 끝났어요' : '방 상태를 확인하고 있어요'}
-              </AppText>
-              {!savedRun && <AppText variant="caption" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>}
-              {(savedRun || localRunId) && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
-              {!savedRun && !busy && <Button label={retryLabel} variant="ghost" onPress={() => save(result)} />}
-            </View>
+              goalKm={activeGoal} syncError={status === 'error'} embedded own={own} />
+            <TogetherResults members={visibleMembers} own={own} uid={user.uid} goalKm={activeGoal} canWatch={friendsRunning} />
           </ScrollView>
+          <View style={styles.spectatorActions}>
+            {!savedRun && <AppText variant="caption" color={colors.textMuted} accessibilityLiveRegion="polite">{saveMessage}</AppText>}
+            {(savedRun || localRunId) && <Button label="내 기록 보기" onPress={() => setShowRecord(true)} />}
+            {!savedRun && !busy && <Button label={retryLabel} variant="ghost" onPress={() => save(result)} />}
+          </View>
         </SafeAreaView>
       );
     }
@@ -404,14 +395,18 @@ export function TogetherScreen({
       <StatusBar barStyle={statusBarStyle()} backgroundColor={colors.background} />
       <View style={styles.spectatorHeader}>
         <IconButton icon={ChevronLeft} variant="plain" accessibilityLabel="뒤로" onPress={() => setObserving(false)} />
-        <AppText variant="subheading">{room.title}</AppText>
+        <AppText variant="subheading">같이 달리기</AppText>
+        <View style={styles.spectatorHeaderSpace} />
       </View>
-      <ScrollView contentContainerStyle={styles.spectatorBody}>
+      <ScrollView nestedScrollEnabled contentContainerStyle={styles.spectatorBody}>
+        <View style={styles.spectatorSummary}>
+          <AppText variant="label" color={colors.success}>내 기록 완료</AppText>
+          <FinishedMetrics own={me} reachedGoal={me.current_km >= room.goal_km} />
+        </View>
         <TogetherTrack members={visibleMembers} uid={user.uid} ownProfile={user} character={character}
           goalKm={room.goal_km} syncError={status === 'error'} own={me} embedded />
-        <AppText variant="caption" color={colors.textMuted}>
-          {friendsRunning ? '친구의 달리기를 보고 있어요' : '같이 달리기가 끝났어요'}
-        </AppText>
+        <TogetherResults members={visibleMembers} own={{...me, display_name: '나'}}
+          uid={user.uid} goalKm={room.goal_km} canWatch={friendsRunning} />
       </ScrollView>
     </SafeAreaView>;
   }
@@ -839,6 +834,29 @@ const ROOM_STATUS = {
   cancelled: '취소된 방',
 } as const;
 
+function FinishedMetrics({
+  own, reachedGoal, cadence, calories,
+}: {
+  own: Pick<RoomMember, 'current_km' | 'pace_sec' | 'duration_sec'>;
+  reachedGoal: boolean;
+  cadence?: number;
+  calories?: number;
+}) {
+  return (
+    <TogetherRunMetrics
+      distanceKm={own.current_km}
+      highlight={{ label: reachedGoal ? '완주 시간' : '달린 시간', value: finishTime(own) }}
+      metrics={[
+        { label: '평균 페이스', value: own.pace_sec > 0 ? formatPace(own.pace_sec) : '—', unit: own.pace_sec > 0 ? '/km' : undefined },
+        ...(calories === undefined ? [] : [
+          { label: '평균 케이던스', value: cadence ? String(cadence) : '—', unit: cadence ? 'spm' : undefined },
+          { label: '칼로리', value: String(calories), unit: 'kcal' },
+        ]),
+      ]}
+    />
+  );
+}
+
 function memberStatus(member: RoomMember, waiting: boolean, goalKm: number) {
   if (waiting) return ['참가 완료', colors.primaryInk] as const;
   if (member.state === 'finished')
@@ -1240,19 +1258,14 @@ const styles = themedStyles(() => ({
     flex: 1,
     backgroundColor: colors.background,
   },
-  spectatorHeader: {
-    flexDirection: 'row', alignItems: 'center', gap: spacing.sm, paddingHorizontal: spacing.sm,
-  },
-  spectatorBody: { paddingHorizontal: spacing.xl, paddingBottom: spacing.xl, gap: spacing.lg },
+  spectatorHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: spacing.md },
+  spectatorHeaderSpace: { width: 44 },
+  spectatorBody: { paddingHorizontal: spacing.xl, paddingBottom: spacing.md, gap: spacing.md },
   spectatorSummary: {
-    gap: spacing.sm, paddingTop: spacing.xs, paddingBottom: spacing.lg,
+    gap: spacing.sm, paddingTop: spacing.sm,
     borderBottomWidth: StyleSheet.hairlineWidth, borderColor: colors.border,
   },
-  spectatorDistance: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
-  spectatorDistanceNumber: { ...typography.display, flexShrink: 1, fontVariant: ['tabular-nums'] },
-  spectatorStats: { flexDirection: 'row', gap: spacing.md },
-  spectatorStat: { flex: 1, minWidth: 0, gap: spacing.xs },
-  spectatorActions: { gap: spacing.sm },
+  spectatorActions: { gap: spacing.sm, paddingHorizontal: spacing.xl, paddingTop: spacing.sm, paddingBottom: spacing.sm },
   center: {
     flex: 1,
     backgroundColor: colors.background,
