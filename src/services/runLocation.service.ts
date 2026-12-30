@@ -4,13 +4,23 @@ import { regionFromAddressDetail } from '../utils/regions';
 const ENDPOINT = 'https://nominatim.openstreetmap.org/reverse';
 const TIMEOUT_MS = 8000;
 
-// 특별시·광역시는 구·군까지, 도는 시·군까지만 쓴다(예: 서울 강남구, 경기 수원시).
-// 동·리·도로명이나 도 아래 시의 구 같은 더 세부적인 단위는 일부러 쓰지 않는다
 export function districtLabel(address: unknown): string | null {
+  if (address && typeof address === 'object') {
+    const fields = address as Record<string, unknown>;
+    if (fields.country_code === 'jp') {
+      const name = (keys: string[]) => keys
+        .map(key => fields[key])
+        .find((value): value is string => typeof value === 'string' && !!value.trim())
+        ?.trim().replace(/\s+/g, ' ');
+      const prefecture = name(['state', 'province', 'region']);
+      const city = name(['city', 'municipality', 'town', 'village']);
+      return [...new Set(['일본', prefecture, city].filter(Boolean))].join(' ');
+    }
+  }
   return regionFromAddressDetail(address);
 }
 
-// 달리기 출발 지점이 어느 시·구(광역시)·시·군(도)인지 알아낸다. 알 수 없으면 null
+// 달리기 출발 지점의 공유용 지역명을 알아낸다.
 export async function fetchRunDistrict(
   run: RunDocument,
 ): Promise<string | null> {

@@ -39,6 +39,7 @@ test('the lists match the administrative units: 구·군 for metropolitan cities
     경북: 22,
     경남: 18,
     제주: 2,
+    일본: 0,
   });
   for (const [province, areas] of Object.entries(REGION_AREAS)) {
     expect(new Set(areas).size).toBe(areas.length);
@@ -71,6 +72,8 @@ test('a region is split, checked, and told apart from a too-broad province', () 
   expect(isRegion('경기도')).toBe(false);
   expect(isDetailedRegion('서울 강남구')).toBe(true);
   expect(isDetailedRegion('세종')).toBe(true);
+  expect(isDetailedRegion('일본')).toBe(true);
+  expect(isRegion('일본 신주쿠구')).toBe(false);
   expect(isDetailedRegion('경기')).toBe(false);
   expect(isDetailedRegion(null)).toBe(false);
 });
@@ -86,6 +89,7 @@ test('the app and the server both save a detailed region and reject a made-up on
     dialect: 'gyeong',
   };
   expect(validateProfile(form).region).toBe('부산 해운대구');
+  expect(validateProfile({ ...form, region: '일본' }).region).toBe('일본');
   expect(() => validateProfile({ ...form, region: '부산 수원시' })).toThrow(
     '지역',
   );
@@ -102,6 +106,7 @@ test('the app and the server both save a detailed region and reject a made-up on
   };
   expect(validateAccount(account).region).toBe('부산 해운대구');
   expect(validateAccount({ ...account, region: '경기' }).region).toBe('경기');
+  expect(validateAccount({ ...account, region: '일본' }).region).toBe('일본');
   expect(() =>
     validateAccount({ ...account, region: '경기도 수원시' }),
   ).toThrow('지역');

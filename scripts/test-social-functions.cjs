@@ -36,7 +36,8 @@ async function call(user, action, data = {}, name = 'socialAction') {
       }
     });
     await test('account save synchronizes both names without granting growth', async () => {
-      await call(a,null,{displayName:'Alice',petName:'동동',website:'',heightCm:null,weightKg:null,gender:null,region:'경기',dialect:'std',notifications:prefs,profileImage:null,total_exp:999},'saveAccountSettings');
+      await call(a,null,{displayName:'Alice',petName:'동동',website:'',heightCm:null,weightKg:null,gender:null,region:'일본',dialect:'std',notifications:prefs,profileImage:null,total_exp:999},'saveAccountSettings');
+      assert.equal((await read(`users/${a.uid}`)).region,'일본');
       assert.equal((await read(`users/${a.uid}`)).pet_name,'동동');
       assert.equal((await read(`users/${a.uid}/character/${a.uid}`)).pet_name,'동동');
       assert.equal((await read(`users/${a.uid}`)).total_exp,0);

@@ -18,12 +18,14 @@ export const REGIONS: readonly {label: string; dialect: Dialect; names: readonly
   {label:'전남',dialect:'jeon',names:['전라남도','전남','Jeollanam-do']},
   {label:'광주',dialect:'jeon',names:['광주광역시','광주','Gwangju']},
   {label:'제주',dialect:'jeju',names:['제주특별자치도','제주도','제주','Jeju-do']},
+  {label:'일본',dialect:'std',names:[]},
 ];
 export type Region = (typeof REGIONS)[number];
 
 export function regionFromAddress(address: unknown): Region | null {
   if (!address || typeof address !== 'object') return null;
   const fields = address as Record<string, unknown>;
+  if (fields.country_code === 'jp') return REGIONS.find(item => item.label === '일본') ?? null;
   if (fields.country_code !== 'kr') return null;
   // Prefer province/state to city so 경기도 광주시 is not mistaken for 광주광역시.
   for (const key of ['state', 'province', 'region', 'city', 'municipality']) {

@@ -31,6 +31,11 @@ test('the province is found even when the map does not know the area below it', 
   (globalThis.fetch as jest.Mock).mockResolvedValue({ok:true,json:async()=>({address:{country_code:'kr',state:'경기도'}})});
   await expect(detect()).resolves.toMatchObject({region:{label:'경기'},area:null});
 });
+test('a location in Japan selects the Japan profile region', async () => {
+  mockPosition.mockImplementation(success=>success({coords:{latitude:35.6812,longitude:139.7671}}));
+  (globalThis.fetch as jest.Mock).mockResolvedValue({ok:true,json:async()=>({address:{country_code:'jp',state:'東京都',city:'千代田区'}})});
+  await expect(detect()).resolves.toMatchObject({region:{label:'일본',dialect:'std'},area:null});
+});
 test('a province city keeps only its 시, not the 구 inside it', async () => {
   (globalThis.fetch as jest.Mock).mockResolvedValue({ok:true,json:async()=>({address:{country_code:'kr',province:'경기도',city:'수원시',borough:'영통구'}})});
   await expect(detect()).resolves.toMatchObject({region:{label:'경기'},area:'수원시'});

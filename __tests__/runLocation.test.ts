@@ -84,8 +84,14 @@ describe('districtLabel', () => {
     ).toBe('서울 마포구');
   });
 
-  test('is null outside Korea, with nothing usable, or with only the province (too broad)', () => {
-    expect(districtLabel({ country_code: 'jp', state: '東京都' })).toBeNull();
+  test('shows Japanese city and prefecture while omitting street-level details', () => {
+    expect(districtLabel({ country_code: 'jp', state: '東京都', city: '千代田区', road: '丸の内' })).toBe('일본 東京都 千代田区');
+    expect(districtLabel({ country_code: 'jp', state: '東京都' })).toBe('일본 東京都');
+    expect(districtLabel({ country_code: 'jp', suburb: '丸の内' })).toBe('일본');
+  });
+
+  test('is null for unsupported countries and insufficient Korean addresses', () => {
+    expect(districtLabel({ country_code: 'us', state: 'California' })).toBeNull();
     expect(districtLabel({ ...kr, suburb: '역삼동' })).toBeNull();
     expect(districtLabel({ ...kr, state: '경기도' })).toBeNull();
     expect(districtLabel(null)).toBeNull();

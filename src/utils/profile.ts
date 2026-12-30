@@ -28,6 +28,7 @@ export const REGIONS = [
   '전남',
   '광주',
   '제주',
+  '일본',
 ];
 
 export type ProfileForm = {

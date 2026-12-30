@@ -248,6 +248,7 @@ export const REGION_AREAS: Readonly<Record<string, readonly string[]>> = {
   ],
   광주: ['광산구', '남구', '동구', '북구', '서구'],
   제주: ['서귀포시', '제주시'],
+  일본: [],
 };
 
 // 특별시·광역시(구·군까지 쓴다)
